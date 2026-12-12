@@ -12,7 +12,10 @@ import { FileTree } from './ui/FileTree';
 import { Icon } from './ui/Icon';
 import { Inspector } from './ui/Inspector';
 import { NotePane, type ViewMode } from './ui/NotePane';
+import { QuickSwitcher } from './ui/QuickSwitcher';
+import { SearchPanel } from './ui/SearchPanel';
 import { SettingsPanel } from './ui/SettingsPanel';
+import { TagsPanel } from './ui/TagsPanel';
 import { noteTitle, toNotePath } from './vault/tree';
 import type { NoteSnapshot } from './vault/vault';
 
@@ -31,7 +34,8 @@ function loadPrefs(): Prefs {
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | null;
+type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | null;
+type SidebarTab = 'files' | 'search' | 'tags';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -49,7 +53,12 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [index, setIndex] = useState<NoteIndex | null>(null);
-  const [, setIndexVersion] = useState(0);
+  const [indexVersion, setIndexVersion] = useState(0);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocus, setSearchFocus] = useState(0);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [recents, setRecents] = useState<string[]>([]);
   const [renamePlan, setRenamePlan] = useState<RenamePlan | null>(null);
   const [linkTarget, setLinkTarget] = useState('');
   const flushRef = useRef<(() => Promise<void>) | null>(null);
@@ -70,6 +79,7 @@ export function App() {
     if (!vault) return 0;
     const built = await NoteIndex.build(vault);
     setIndex(built);
+    setIndexVersion((v) => v + 1);
     return built.paths.length;
   }, [vault]);
 
@@ -89,6 +99,7 @@ export function App() {
       try {
         setNote(await vault.read(path));
         setOpenId((n) => n + 1);
+        setRecents((r) => [path, ...r.filter((p) => p !== path)].slice(0, 20));
       } catch (e) {
         setNote(null);
         setNoteError(errMsg(e));
@@ -110,6 +121,15 @@ export function App() {
     setPrefs((p) => ({ ...p, mode }));
   }, []);
 
+  const showSidebarTab = useCallback(
+    (tab: SidebarTab) => {
+      setSidebarTab(tab);
+      if (compact) setOverlay('sidebar');
+      else setPrefs((p) => ({ ...p, sidebar: true }));
+    },
+    [compact],
+  );
+
   const run = useCallback(
     (cmd: Command) => {
       if (cmd === 'new-note') {
@@ -119,8 +139,13 @@ export function App() {
       else if (cmd === 'toggle-inspector') toggle('inspector');
       else if (cmd === 'open-settings') setDialog('settings');
       else if (cmd === 'toggle-mode') void setMode(prefs.mode === 'edit' ? 'preview' : 'edit');
+      else if (cmd === 'quick-open') setDialog('switcher');
+      else if (cmd === 'search') {
+        showSidebarTab('search');
+        setSearchFocus((n) => n + 1);
+      }
     },
-    [toggle, setMode, prefs.mode],
+    [toggle, setMode, prefs.mode, showSidebarTab],
   );
 
   useEffect(() => {
@@ -144,6 +169,7 @@ export function App() {
       const content = `# ${noteTitle(path)}\n`;
       const created = await vault.create(path, content);
       index?.update(created.path, content, created.hash);
+      bumpIndex();
       setDialog(null);
       await reload();
       await openNote(created.path);
@@ -160,6 +186,8 @@ export function App() {
       await flushRef.current?.();
       await vault.trash(note.path);
       index?.remove(note.path);
+      bumpIndex();
+      setRecents((r) => r.filter((p) => p !== note.path));
       setToast(`Moved “${noteTitle(note.path)}” to Trash`);
       setNote(null);
       setSelected(null);
@@ -285,14 +313,35 @@ export function App() {
         {sidebarVisible && (
           <nav className="sidebar" aria-label="Vault">
             <div className="pane-head">
-              <h2 className="pane-title">Notes</h2>
+              <div className="tabs" role="tablist" aria-label="Sidebar view">
+                {(['files', 'search', 'tags'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    aria-selected={sidebarTab === t}
+                    className={sidebarTab === t ? 'tab active' : 'tab'}
+                    onClick={() => {
+                      setSidebarTab(t);
+                      if (t === 'search') setSearchFocus((n) => n + 1);
+                    }}
+                  >
+                    {t === 'files' ? 'Files' : t === 'search' ? 'Search' : 'Tags'}
+                  </button>
+                ))}
+              </div>
               {compact && (
                 <button type="button" className="icon-btn" onClick={() => setOverlay(null)} aria-label="Close sidebar">
                   <Icon name="close" />
                 </button>
               )}
             </div>
-            {state.tree.length ? <FileTree nodes={state.tree} selected={selected} onSelect={openNote} /> : <p className="muted pad">No notes yet.</p>}
+            {sidebarTab === 'files' &&
+              (state.tree.length ? <FileTree nodes={state.tree} selected={selected} onSelect={openNote} /> : <p className="muted pad">No notes yet.</p>)}
+            {sidebarTab === 'search' && (
+              <SearchPanel index={index} indexVersion={indexVersion} query={searchQuery} focusToken={searchFocus} onQuery={setSearchQuery} onOpen={openNote} />
+            )}
+            {sidebarTab === 'tags' && <TagsPanel index={index} indexVersion={indexVersion} selected={selectedTag} onSelect={setSelectedTag} onOpen={openNote} />}
           </nav>
         )}
         <main className="main">
@@ -318,7 +367,10 @@ export function App() {
               setDialogError(null);
               setDialog('create-link');
             }}
-            onTag={(t) => setToast(`Tag browsing (#${t}) arrives with search in Milestone 4`)}
+            onTag={(t) => {
+              setSelectedTag(t);
+              showSidebarTab('tags');
+            }}
             onSaved={onSaved}
             onConflict={onConflict}
           />
@@ -333,7 +385,7 @@ export function App() {
                 </button>
               </div>
             )}
-            <Inspector vault={state.vault} index={index} note={note} onOpen={openNote} />
+            <Inspector vault={state.vault} index={index} note={note} indexVersion={indexVersion} onOpen={openNote} />
           </aside>
         )}
         {compact && overlay && <div className="scrim" onClick={() => setOverlay(null)} aria-hidden="true" />}
@@ -395,6 +447,22 @@ export function App() {
         confirmLabel="Move to Trash"
         destructive
         onConfirm={trashNote}
+        onClose={() => setDialog(null)}
+      />
+      <QuickSwitcher
+        open={dialog === 'switcher'}
+        paths={index.paths}
+        recents={recents}
+        onOpen={(p) => {
+          setDialog(null);
+          void openNote(p);
+        }}
+        onCreate={(name) => {
+          setDialogError(null);
+          void createNoteAt(name).then((ok) => {
+            if (!ok) setDialog('new');
+          });
+        }}
         onClose={() => setDialog(null)}
       />
       <SettingsPanel open={dialog === 'settings'} onClose={() => setDialog(null)} onRebuildIndex={rebuildIndex} />

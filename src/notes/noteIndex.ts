@@ -1,3 +1,6 @@
+import MiniSearch from 'minisearch';
+import { findMentions, makeSnippet, searchableText, type Snippet } from '../search/text';
+import { noteTitle } from '../vault/tree';
 import type { Vault } from '../vault/vault';
 import { LinkResolver } from './links';
 import { parseNote, type ParsedNote } from './markdown';
@@ -5,7 +8,37 @@ import { parseNote, type ParsedNote } from './markdown';
 export interface IndexedNote {
   path: string;
   hash: string;
+  content: string;
   parsed: ParsedNote;
+}
+
+export interface SearchHit {
+  path: string;
+  score: number;
+  terms: string[];
+  snippet: Snippet | null;
+}
+
+export interface Mention {
+  path: string;
+  count: number;
+  snippet: Snippet | null;
+}
+
+interface SearchDoc {
+  id: string;
+  title: string;
+  path: string;
+  tags: string;
+  body: string;
+}
+
+function newSearch(): MiniSearch<SearchDoc> {
+  return new MiniSearch<SearchDoc>({
+    fields: ['title', 'path', 'tags', 'body'],
+    storeFields: [],
+    searchOptions: { boost: { title: 4, tags: 2, path: 1.5 }, prefix: true, fuzzy: 0.2, combineWith: 'AND' },
+  });
 }
 
 export interface ResolvedLink {
@@ -23,13 +56,25 @@ export interface ResolvedLink {
 export class NoteIndex {
   private notes = new Map<string, IndexedNote>();
   private resolverCache: LinkResolver | null = null;
+  private search = newSearch();
+
+  private toDoc(n: IndexedNote): SearchDoc {
+    return { id: n.path, title: noteTitle(n.path), path: n.path, tags: n.parsed.tags.join(' '), body: searchableText(n.content) };
+  }
+
+  private put(path: string, content: string, hash: string): void {
+    const entry = { path, hash, content, parsed: parseNote(content) };
+    if (this.search.has(path)) this.search.discard(path);
+    this.notes.set(path, entry);
+    this.search.add(this.toDoc(entry));
+  }
 
   static async build(vault: Vault): Promise<NoteIndex> {
     const index = new NoteIndex();
     for (const path of await vault.listNotes()) {
       try {
         const snap = await vault.read(path);
-        index.notes.set(path, { path, hash: snap.hash, parsed: parseNote(snap.content) });
+        index.put(path, snap.content, snap.hash);
       } catch (e) {
         console.warn(`Index: could not read ${path}`, e);
       }
@@ -39,7 +84,7 @@ export class NoteIndex {
 
   static fromEntries(entries: { path: string; content: string }[]): NoteIndex {
     const index = new NoteIndex();
-    for (const e of entries) index.notes.set(e.path, { path: e.path, hash: '', parsed: parseNote(e.content) });
+    for (const e of entries) index.put(e.path, e.content, '');
     return index;
   }
 
@@ -57,12 +102,45 @@ export class NoteIndex {
 
   update(path: string, content: string, hash = ''): void {
     const isNew = !this.notes.has(path);
-    this.notes.set(path, { path, hash, parsed: parseNote(content) });
+    this.put(path, content, hash);
     if (isNew) this.resolverCache = null;
   }
 
   remove(path: string): void {
-    if (this.notes.delete(path)) this.resolverCache = null;
+    if (this.notes.delete(path)) {
+      this.resolverCache = null;
+      if (this.search.has(path)) this.search.discard(path);
+    }
+  }
+
+  /** Full-text search over title, path, tags and body (prefix + light fuzzy, all terms required). */
+  query(q: string, limit = 50): SearchHit[] {
+    const query = q.trim();
+    if (!query) return [];
+    return this.search
+      .search(query)
+      .slice(0, limit)
+      .map((r) => {
+        const n = this.notes.get(r.id as string)!;
+        return { path: n.path, score: r.score, terms: r.terms, snippet: makeSnippet(searchableText(n.content), [...r.terms, ...query.split(/\s+/)]) };
+      });
+  }
+
+  /** Notes that mention this note's title in plain text without linking to it. */
+  unlinkedMentions(path: string): Mention[] {
+    const title = noteTitle(path);
+    const linked = new Set(this.backlinks(path));
+    const out: Mention[] = [];
+    // Narrow with the search index (exact terms, all required), then confirm with an exact whole-word scan.
+    const candidates = this.search.search(title, { fields: ['body'], prefix: false, fuzzy: false, combineWith: 'AND' });
+    // Titles with no letters/digits are not tokenized by the search index: fall back to scanning every note.
+    const pool = /[\p{L}\p{N}]/u.test(title) ? candidates.map((c) => this.notes.get(c.id as string)!) : [...this.notes.values()];
+    for (const n of pool) {
+      if (n.path === path || linked.has(n.path)) continue;
+      const hits = findMentions(n.content, title);
+      if (hits.length) out.push({ path: n.path, count: hits.length, snippet: makeSnippet(searchableText(n.content), [title]) });
+    }
+    return out.sort((a, b) => b.count - a.count || (a.path < b.path ? -1 : 1));
   }
 
   outgoing(path: string): ResolvedLink[] {

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { NoteIndex } from '../notes/noteIndex';
 import type { FileStat } from '../storage/types';
 import { noteTitle } from '../vault/tree';
+import { Snippet } from './Snippet';
 import type { NoteSnapshot, Vault } from '../vault/vault';
 
 function words(text: string): number {
@@ -13,11 +14,14 @@ interface Props {
   vault: Vault;
   index: NoteIndex;
   note: NoteSnapshot | null;
+  indexVersion: number;
   onOpen: (path: string) => void;
 }
 
-export function Inspector({ vault, index, note, onOpen }: Props) {
+export function Inspector({ vault, index, note, indexVersion, onOpen }: Props) {
   const [stat, setStat] = useState<FileStat | null>(null);
+  const path = note?.path ?? null;
+  const mentions = useMemo(() => (path ? index.unlinkedMentions(path) : []), [index, path, indexVersion]);
   useEffect(() => {
     setStat(null);
     if (note) vault.storage.stat(note.path).then(setStat, () => setStat(null));
@@ -117,6 +121,28 @@ export function Inspector({ vault, index, note, onOpen }: Props) {
         </ul>
       ) : (
         <p className="muted small">No links.</p>
+      )}
+
+      <h2 className="pane-title">Unlinked mentions ({mentions.length})</h2>
+      {mentions.length ? (
+        <ul className="link-list" data-testid="mentions">
+          {mentions.map((m) => (
+            <li key={m.path} className="mention">
+              <button type="button" className="link-btn" onClick={() => onOpen(m.path)}>
+                {noteTitle(m.path)}
+              </button>
+              <span className="muted small">
+                {' '}
+                ×{m.count}
+              </span>
+              <div className="small muted">
+                <Snippet snippet={m.snippet} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">No other note mentions “{noteTitle(note.path)}” without linking.</p>
       )}
 
       {entry && entry.parsed.headings.length > 0 && (

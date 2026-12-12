@@ -6,7 +6,7 @@
 UI (React)  ──►  Vault (integrity rules)  ──►  StorageAdapter (raw file I/O)
                                                 ├─ OpfsStorage   (browser, persistent)
                                                 └─ MemoryStorage (tests / fallback)
-NoteIndex (links, backlinks, tags, headings) ─ in memory, rebuilt from Markdown on launch / on demand
+NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory, rebuilt from Markdown on launch / on demand
 ```
 
 ## Data rules
@@ -57,3 +57,11 @@ NoteIndex (links, backlinks, tags, headings) ─ in memory, rebuilt from Markdow
   concurrently edited note gets a conflict copy instead of being overwritten.
 - Autosave (`src/app/useAutosave.ts`): serialized saves, 0.8 s debounce, flushed before note switch, rename,
   trash, mode change and page hide. After a conflict the editor stops writing to the original path.
+
+## Search (Milestone 4, `src/search/`, `NoteIndex.query`)
+
+- One source of truth: NoteIndex owns both the link data and the MiniSearch index, and updates them together.
+- Indexed fields: title (boost 4), tags (2), path (1.5), body (frontmatter stripped, link aliases used as text).
+- Unlinked mentions: candidates come from the search index (exact terms), then an exact whole-word scan.
+  Titles with no letters or digits fall back to a full scan.
+- Snippets and highlights are built as text segments and rendered by React; no HTML injection path.

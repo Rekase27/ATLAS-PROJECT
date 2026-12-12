@@ -22,6 +22,8 @@ const SHORTCUT_NAMES = {
   'toggle-inspector': 'Show/hide inspector',
   'open-settings': 'Settings',
   'toggle-mode': 'Switch Edit / Preview',
+  'quick-open': 'Open note by name',
+  search: 'Search all notes',
 } as const;
 
 export function SettingsPanel({ open, onClose, onRebuildIndex }: { open: boolean; onClose: () => void; onRebuildIndex: () => Promise<number> }) {

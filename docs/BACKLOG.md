@@ -61,9 +61,20 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [ ] Real-iPad check: iOS smart punctuation may turn `"` into `“` in frontmatter; on-screen keyboard behaviour around the editor
 
 ## Milestone 4: Search and knowledge navigation
-- [ ] Tag browser (clicking a tag currently shows a placeholder message)
-- [ ] Full-text search (dependency to be proposed: MiniSearch), rebuildable
-- [ ] Backlinks, unlinked mentions, tag browser, quick switcher
+
+- [x] Full-text search (MiniSearch): title, path, tags and body, with title boosted. Prefix matching, one-typo tolerance, all terms required
+- [x] Search index lives inside NoteIndex, so it is updated with every save/create/trash/rename and rebuilt with "Rebuild index"
+- [x] Frontmatter values are not searchable (deliberate; avoids surfacing hidden metadata)
+- [x] Search panel (⇧⌘F) with result count and highlighted snippets, rendered as text and never as HTML
+- [x] Quick switcher (⌘O): fuzzy title/path match, arrow keys + Enter, recent notes first, "Create …" when nothing matches
+- [x] Tag browser: all tags with counts → notes; clicking a #tag in preview opens it
+- [x] Unlinked mentions in the inspector: whole-word, case-insensitive, outside code/links/frontmatter
+- [x] Performance check (`npm run test:perf`, 2,000 notes / 4.1 MB, Codespace CPU): build 0.7 s, search 6 ms, mentions 5 ms, backlinks 2 ms, single-note update 1 ms
+- [ ] Intermittent e2e failure seen once (unlinked-mentions test, during a slow 1.3-min run); not reproduced in 38 later runs. Watch it
+- [-] "Link this mention" action (would edit other notes; needs a confirmation design)
+- [-] Search filters/operators (path:, tag:, quotes), saved searches
+- [-] Persisting indexes in IndexedDB for faster launch on large vaults (launch currently re-reads every note)
+- [ ] Real-iPad check: ⌘O / ⇧⌘F may be taken by Safari; search speed on the device
 
 ## Milestone 5: Visual canvas
 - [ ] `.atlas/canvas/*.json` format (JSON Canvas–style); notes as cards, text cards, groups
