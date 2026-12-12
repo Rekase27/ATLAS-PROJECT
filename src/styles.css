@@ -1,0 +1,32 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f6f4;
+  --fg: #1b1e24;
+  --muted: #5d6370;
+  --card: #ffffff;
+  --border: #dcdcd6;
+  --accent: #2f6fde;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15171c; --fg: #e8e8e6; --muted: #9aa0ab; --card: #1f2229; --border: #30343d; --accent: #6b9cff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
+.shell {
+  max-width: 720px; margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 24px) calc(env(safe-area-inset-right) + 24px) calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 24px);
+}
+h1 { margin: 0; letter-spacing: 0.2em; }
+.subtitle { color: var(--muted); margin-top: 4px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin-top: 16px; }
+.card h2 { margin-top: 0; font-size: 1.05rem; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+button { font: inherit; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+button:disabled { opacity: 0.6; }
+dd button { min-height: 32px; padding: 0 10px; margin-left: 8px; }
+.ok { color: #2e8b57; }
+.fail { color: #c0392b; }
