@@ -1,47 +1,78 @@
+import type { MutableRefObject } from 'react';
+import type { LinkResolver } from '../notes/links';
 import { noteTitle } from '../vault/tree';
-import type { NoteSnapshot } from '../vault/vault';
+import type { NoteSnapshot, Vault } from '../vault/vault';
+import { Editor } from './Editor';
 import { Icon } from './Icon';
+import { Preview } from './Preview';
+
+export type ViewMode = 'edit' | 'preview';
 
 interface Props {
+  vault: Vault;
   note: NoteSnapshot | null;
   error: string | null;
   hasNotes: boolean;
+  mode: ViewMode;
+  openId: number;
+  flushRef: MutableRefObject<(() => Promise<void>) | null>;
+  resolver: LinkResolver;
+  onMode: (m: ViewMode) => void;
   onNewNote: () => void;
   onTrash: () => void;
+  onRename: () => void;
+  onOpen: (path: string) => void;
+  onCreateLink: (target: string) => void;
+  onTag: (tag: string) => void;
+  onSaved: (path: string, content: string, hash: string) => void;
+  onConflict: (path: string, conflictPath: string, content: string) => void;
 }
 
-export function NotePane({ note, error, hasNotes, onNewNote, onTrash }: Props) {
-  if (error) {
+export function NotePane(p: Props) {
+  if (p.error) {
     return (
       <div className="empty" role="alert">
         <h2>Could not open note</h2>
-        <p>{error}</p>
+        <p>{p.error}</p>
       </div>
     );
   }
-  if (!note) {
+  if (!p.note) {
     return (
       <div className="empty">
-        <h2>{hasNotes ? 'Select a note' : 'Your vault is empty'}</h2>
-        <p>{hasNotes ? 'Choose a note from the sidebar, or create a new one.' : 'Create your first note to get started.'}</p>
-        <button type="button" className="btn primary" onClick={onNewNote}>
+        <h2>{p.hasNotes ? 'Select a note' : 'Your vault is empty'}</h2>
+        <p>{p.hasNotes ? 'Choose a note from the sidebar, or create a new one.' : 'Create your first note to get started.'}</p>
+        <button type="button" className="btn primary" onClick={p.onNewNote}>
           <Icon name="plus" size={18} /> New note
         </button>
       </div>
     );
   }
+  const note = p.note;
   return (
     <article className="note" aria-labelledby="note-title">
       <header className="note-header">
         <h1 id="note-title">{noteTitle(note.path)}</h1>
-        <button type="button" className="icon-btn" onClick={onTrash} aria-label="Move note to Trash" title="Move to Trash">
+        <div className="segmented" role="group" aria-label="View mode">
+          <button type="button" aria-pressed={p.mode === 'edit'} onClick={() => p.onMode('edit')}>
+            Edit
+          </button>
+          <button type="button" aria-pressed={p.mode === 'preview'} onClick={() => p.onMode('preview')}>
+            Preview
+          </button>
+        </div>
+        <button type="button" className="icon-btn" onClick={p.onRename} aria-label="Rename or move note" title="Rename / move">
+          <Icon name="pencil" />
+        </button>
+        <button type="button" className="icon-btn" onClick={p.onTrash} aria-label="Move note to Trash" title="Move to Trash">
           <Icon name="trash" />
         </button>
       </header>
-      <p className="readonly-hint">Read-only preview — the Markdown editor arrives in Milestone 3.</p>
-      <pre className="note-body" data-testid="note-body">
-        {note.content || <span className="muted">Empty note</span>}
-      </pre>
+      {p.mode === 'edit' ? (
+        <Editor key={`${note.path}:${p.openId}`} vault={p.vault} note={note} onSaved={p.onSaved} onConflict={p.onConflict} flushRef={p.flushRef} />
+      ) : (
+        <Preview content={note.content} title={noteTitle(note.path)} resolver={p.resolver} onOpen={p.onOpen} onCreate={p.onCreateLink} onTag={p.onTag} />
+      )}
     </article>
   );
 }

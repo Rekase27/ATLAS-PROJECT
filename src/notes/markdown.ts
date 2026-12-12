@@ -1,0 +1,210 @@
+import { micromark } from 'micromark';
+import { gfm, gfmHtml } from 'micromark-extension-gfm';
+import { parseFrontmatter, splitFrontmatter, type FrontmatterValue } from './frontmatter';
+
+/** A [[wikilink]] or ![[embed]] found in note source. Offsets refer to the full note text. */
+export interface WikiLink {
+  target: string; // note name or path, without heading/alias
+  heading: string | null; // after '#'
+  alias: string | null; // after '|'
+  embed: boolean;
+  start: number;
+  end: number;
+}
+
+export interface Tag {
+  name: string; // without '#', as written
+  start: number;
+  end: number;
+}
+
+export interface ParsedNote {
+  frontmatter: Record<string, FrontmatterValue>;
+  frontmatterErrors: string[];
+  links: WikiLink[];
+  tags: string[]; // unique, lower-cased, includes frontmatter tags
+  headings: { level: number; text: string }[];
+}
+
+/**
+ * Replaces code (fenced blocks, inline code spans) with spaces of equal length so that
+ * wikilinks/tags inside code are ignored while offsets stay valid for the original text.
+ */
+export function maskCode(text: string): string {
+  const chars = text.split('');
+  const blank = (from: number, to: number) => {
+    for (let i = from; i < to; i++) if (chars[i] !== '\n') chars[i] = ' ';
+  };
+  // Fenced code blocks: ``` or ~~~ (3+), closed by a fence of the same char and ≥ length, or EOF.
+  const lines = text.split('\n');
+  let pos = 0;
+  let fence: { ch: string; len: number; start: number } | null = null;
+  for (const line of lines) {
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (m && m[1]![0] === fence.ch && m[1]!.length >= fence.len && line.trim() === m[1]) {
+        blank(fence.start, pos + line.length);
+        fence = null;
+      }
+    } else if (m) {
+      fence = { ch: m[1]![0]!, len: m[1]!.length, start: pos };
+    }
+    pos += line.length + 1;
+  }
+  if (fence) blank(fence.start, text.length);
+  // Inline code spans: a run of N backticks closed by the next run of exactly N backticks.
+  const masked = chars.join('');
+  const re = /(`+)/g;
+  let m: RegExpExecArray | null;
+  let open: { len: number; start: number } | null = null;
+  while ((m = re.exec(masked))) {
+    const len = m[1]!.length;
+    if (!open) open = { len, start: m.index };
+    else if (len === open.len) {
+      blank(open.start, m.index + len);
+      open = null;
+    }
+  }
+  return chars.join('');
+}
+
+const WIKILINK = /(!?)\[\[([^\[\]\n]+?)\]\]/g;
+// A tag starts after whitespace/line start, may contain letters, digits, _ - /, and must contain a non-digit.
+const TAG = /(^|\s)#([\p{L}\p{N}_\-/]*[\p{L}_\-/][\p{L}\p{N}_\-/]*)/gu;
+
+function parseLinkInner(inner: string): { target: string; heading: string | null; alias: string | null } {
+  let rest = inner;
+  let alias: string | null = null;
+  const pipe = rest.indexOf('|');
+  if (pipe >= 0) {
+    alias = rest.slice(pipe + 1).trim() || null;
+    rest = rest.slice(0, pipe);
+  }
+  let heading: string | null = null;
+  const hash = rest.indexOf('#');
+  if (hash >= 0) {
+    heading = rest.slice(hash + 1).trim() || null;
+    rest = rest.slice(0, hash);
+  }
+  return { target: rest.trim(), heading, alias };
+}
+
+export function extractLinks(text: string, masked = maskCode(text)): WikiLink[] {
+  const out: WikiLink[] = [];
+  for (const m of masked.matchAll(WIKILINK)) {
+    const inner = text.slice(m.index + m[1]!.length + 2, m.index + m[0].length - 2);
+    const parsed = parseLinkInner(inner);
+    if (!parsed.target && !parsed.heading) continue;
+    out.push({ ...parsed, embed: m[1] === '!', start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
+export function extractTags(text: string, masked = maskCode(text)): Tag[] {
+  const out: Tag[] = [];
+  // Ignore headings' leading '#'s and anything inside wikilinks or URLs.
+  const noLinks = masked.replace(WIKILINK, (s) => ' '.repeat(s.length)).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, (s) => ' '.repeat(s.length));
+  for (const m of noLinks.matchAll(TAG)) {
+    const start = m.index + m[1]!.length;
+    const name = m[2]!.replace(/\/+$/, '');
+    if (name) out.push({ name, start, end: start + 1 + name.length });
+  }
+  return out;
+}
+
+function frontmatterTags(fm: Record<string, FrontmatterValue>): string[] {
+  const v = fm.tags ?? fm.tag;
+  if (v === undefined) return [];
+  const list = Array.isArray(v) ? v : v.split(/[,\s]+/);
+  return list.map((t) => t.replace(/^#/, '').trim()).filter(Boolean);
+}
+
+export function parseNote(text: string): ParsedNote {
+  const split = splitFrontmatter(text);
+  const fm = parseFrontmatter(split.raw);
+  const masked = maskCode(text);
+  // Only scan the body (offsets still refer to the full text).
+  const bodyMasked = ' '.repeat(split.bodyOffset) + masked.slice(split.bodyOffset);
+  const links = extractLinks(text, bodyMasked);
+  const tags = new Set([...frontmatterTags(fm.data), ...extractTags(text, bodyMasked).map((t) => t.name)].map((t) => t.toLowerCase()));
+  const headings: { level: number; text: string }[] = [];
+  for (const line of bodyMasked.split('\n')) {
+    const h = /^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    if (h) headings.push({ level: h[1]!.length, text: h[2]! });
+  }
+  return { frontmatter: fm.data, frontmatterErrors: fm.errors, links, tags: [...tags].sort(), headings };
+}
+
+// ── Rendering ────────────────────────────────────────────────────────────────
+
+export interface RenderOptions {
+  /** Resolves a link target to a note path, or null when no such note exists. */
+  resolve: (target: string) => string | null;
+}
+
+const P_OPEN = '';
+const P_CLOSE = '';
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/**
+ * Renders the note body to HTML. Raw HTML in notes is escaped and dangerous URL
+ * protocols are dropped (micromark defaults). Wikilinks and tags become elements with
+ * data attributes; the UI handles clicks — no inline handlers or javascript: URLs.
+ */
+export function renderNote(text: string, opts: RenderOptions): string {
+  const split = splitFrontmatter(text.replace(/[]/g, '�'));
+  const body = split.body;
+  const masked = maskCode(body);
+  const tokens: string[] = [];
+  const replacements: { start: number; end: number; html: string }[] = [];
+
+  for (const l of extractLinks(body, masked)) {
+    const label = l.alias ?? (l.heading && l.target ? `${l.target} › ${l.heading}` : l.target || l.heading || '');
+    const path = l.target ? opts.resolve(l.target) : null;
+    const cls = ['wikilink', path ? '' : 'unresolved', l.embed ? 'embed' : ''].filter(Boolean).join(' ');
+    const attrs = [`class="${cls}"`, `href="#"`, `data-target="${escapeHtml(l.target)}"`];
+    if (path) attrs.push(`data-path="${escapeHtml(path)}"`);
+    if (l.heading) attrs.push(`data-heading="${escapeHtml(l.heading)}"`);
+    replacements.push({ start: l.start, end: l.end, html: `<a ${attrs.join(' ')}>${escapeHtml(label)}</a>` });
+  }
+  for (const t of extractTags(body, masked)) {
+    replacements.push({ start: t.start, end: t.end, html: `<a class="tag" href="#" data-tag="${escapeHtml(t.name.toLowerCase())}">#${escapeHtml(t.name)}</a>` });
+  }
+  replacements.sort((a, b) => a.start - b.start);
+
+  let source = '';
+  let pos = 0;
+  for (const r of replacements) {
+    if (r.start < pos) continue;
+    source += body.slice(pos, r.start) + P_OPEN + tokens.length + P_CLOSE;
+    tokens.push(r.html);
+    pos = r.end;
+  }
+  source += body.slice(pos);
+
+  const html = micromark(source, { extensions: [gfm()], htmlExtensions: [gfmHtml()] });
+  return html.replace(new RegExp(`${P_OPEN}(\\d+)${P_CLOSE}`, 'g'), (_, i: string) => tokens[Number(i)] ?? '');
+}
+
+// ── Rewriting (used when renaming notes) ─────────────────────────────────────
+
+/** Rewrites wikilink targets in note text. `map` returns a new target or null to keep the link. */
+export function rewriteLinks(text: string, map: (link: WikiLink) => string | null): { text: string; changed: number } {
+  const split = splitFrontmatter(text);
+  const masked = ' '.repeat(split.bodyOffset) + maskCode(text).slice(split.bodyOffset);
+  let out = '';
+  let pos = 0;
+  let changed = 0;
+  for (const l of extractLinks(text, masked)) {
+    const next = map(l);
+    if (next === null || next === l.target) continue;
+    const inner = next + (l.heading ? `#${l.heading}` : '') + (l.alias ? `|${l.alias}` : '');
+    out += text.slice(pos, l.start) + `${l.embed ? '!' : ''}[[${inner}]]`;
+    pos = l.end;
+    changed++;
+  }
+  return { text: out + text.slice(pos), changed };
+}

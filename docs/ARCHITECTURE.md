@@ -6,7 +6,7 @@
 UI (React)  ──►  Vault (integrity rules)  ──►  StorageAdapter (raw file I/O)
                                                 ├─ OpfsStorage   (browser, persistent)
                                                 └─ MemoryStorage (tests / fallback)
-Derived indexes (search, links, graph) ─ IndexedDB, rebuildable from Markdown  [Milestone 3+]
+NoteIndex (links, backlinks, tags, headings) ─ in memory, rebuilt from Markdown on launch / on demand
 ```
 
 ## Data rules
@@ -44,3 +44,16 @@ Derived indexes (search, links, graph) ─ IndexedDB, rebuildable from Markdown 
 - Content-Security-Policy meta tag: scripts from same origin only; `connect-src 'self'`
   (must be widened deliberately and only for the AI provider the user configures, Milestone 8).
 - The service worker caches only the app shell and build assets, never vault data.
+
+## Markdown engine (Milestone 3, `src/notes/`)
+
+- `markdown.ts`: `maskCode` blanks code spans and fences while keeping offsets, so link and tag extraction,
+  rendering and rewriting all agree on what counts as a link. Rendering swaps wikilinks and tags for private-use
+  placeholders before micromark and puts escaped `<a data-*>` elements back afterwards.
+- Rendering safety: micromark's defaults (raw HTML escaped, only safe URL protocols). The preview handles clicks
+  by delegation. External links open with `noopener,noreferrer`.
+- `links.ts`: deterministic resolution (exact path, then shortest path with the same name).
+- `rename.ts`: rename refuses to overwrite. Link rewrites go through `Vault.save` with each note's hash, so a
+  concurrently edited note gets a conflict copy instead of being overwritten.
+- Autosave (`src/app/useAutosave.ts`): serialized saves, 0.8 s debounce, flushed before note switch, rename,
+  trash, mode change and page hide. After a conflict the editor stops writing to the original path.

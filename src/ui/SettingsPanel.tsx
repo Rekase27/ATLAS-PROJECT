@@ -21,9 +21,11 @@ const SHORTCUT_NAMES = {
   'toggle-sidebar': 'Show/hide sidebar',
   'toggle-inspector': 'Show/hide inspector',
   'open-settings': 'Settings',
+  'toggle-mode': 'Switch Edit / Preview',
 } as const;
 
-export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SettingsPanel({ open, onClose, onRebuildIndex }: { open: boolean; onClose: () => void; onRebuildIndex: () => Promise<number> }) {
+  const [rebuilt, setRebuilt] = useState<string | null>(null);
   const [report, setReport] = useState<PlatformReport | null>(null);
   const [check, setCheck] = useState<{ ok: boolean; steps: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,6 +90,26 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
             {check.ok ? 'PASS' : 'FAIL'}: {check.steps.join(' → ')}
           </p>
         )}
+      </section>
+      <section aria-labelledby="index-heading" className="settings-section">
+        <h3 id="index-heading">Index</h3>
+        <p className="muted">Links, backlinks and tags are derived from your Markdown files. Rebuilding re-reads every note; it never changes them.</p>
+        <button
+          type="button"
+          className="btn"
+          onClick={async () => {
+            setRebuilt('Rebuilding…');
+            try {
+              const n = await onRebuildIndex();
+              setRebuilt(`Rebuilt from ${n} notes.`);
+            } catch (e) {
+              setRebuilt(`Failed: ${e instanceof Error ? e.message : String(e)}`);
+            }
+          }}
+        >
+          Rebuild index
+        </button>
+        {rebuilt && <p data-testid="rebuild-result">{rebuilt}</p>}
       </section>
       <section aria-labelledby="keys-heading" className="settings-section">
         <h3 id="keys-heading">Keyboard shortcuts</h3>

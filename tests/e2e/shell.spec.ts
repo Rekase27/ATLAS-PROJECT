@@ -15,7 +15,7 @@ test('create, open, reject duplicate, trash, and persist across reload', async (
 
     await createNote(page, 'Projects/First idea');
     await expect(page.getByRole('heading', { level: 1, name: 'First idea' })).toBeVisible();
-    await expect(page.getByTestId('note-body')).toHaveText('# First idea');
+    await expect(page.getByLabel('Note text')).toHaveValue('# First idea\n');
     const tree = page.getByRole('tree', { name: 'Notes' });
     await expect(tree.getByRole('button', { name: 'Projects' })).toBeVisible();
     await expect(tree.getByRole('button', { name: 'First idea' })).toBeVisible();
@@ -34,7 +34,7 @@ test('create, open, reject duplicate, trash, and persist across reload', async (
     await page.reload();
     await expect(tree.getByRole('button', { name: 'Second' })).toBeVisible();
     await tree.getByRole('button', { name: 'First idea' }).click();
-    await expect(page.getByTestId('note-body')).toHaveText('# First idea');
+    await expect(page.getByLabel('Note text')).toHaveValue('# First idea\n');
 
     // Trash: confirmation, then the note leaves the tree but its content is kept in .trash.
     await page.getByRole('button', { name: 'Move note to Trash' }).click();

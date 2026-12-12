@@ -1,40 +1,136 @@
 import { useEffect, useState } from 'react';
-import type { Vault, NoteSnapshot } from '../vault/vault';
+import type { NoteIndex } from '../notes/noteIndex';
 import type { FileStat } from '../storage/types';
+import { noteTitle } from '../vault/tree';
+import type { NoteSnapshot, Vault } from '../vault/vault';
 
 function words(text: string): number {
   const m = text.match(/\S+/g);
   return m ? m.length : 0;
 }
 
-export function Inspector({ vault, note }: { vault: Vault; note: NoteSnapshot | null }) {
+interface Props {
+  vault: Vault;
+  index: NoteIndex;
+  note: NoteSnapshot | null;
+  onOpen: (path: string) => void;
+}
+
+export function Inspector({ vault, index, note, onOpen }: Props) {
   const [stat, setStat] = useState<FileStat | null>(null);
   useEffect(() => {
     setStat(null);
     if (note) vault.storage.stat(note.path).then(setStat, () => setStat(null));
   }, [vault, note]);
 
+  if (!note) {
+    return (
+      <div className="inspector-body">
+        <h2 className="pane-title">Info</h2>
+        <p className="muted">No note selected.</p>
+      </div>
+    );
+  }
+  const entry = index.get(note.path);
+  const outgoing = index.outgoing(note.path);
+  const backlinks = index.backlinks(note.path);
+  const fm = entry?.parsed.frontmatter ?? {};
+  const fmErrors = entry?.parsed.frontmatterErrors ?? [];
+
   return (
     <div className="inspector-body">
       <h2 className="pane-title">Info</h2>
-      {note ? (
-        <dl className="props">
-          <dt>Path</dt>
-          <dd className="mono">{note.path}</dd>
-          <dt>Words</dt>
-          <dd>{words(note.content)}</dd>
-          <dt>Characters</dt>
-          <dd>{note.content.length}</dd>
-          <dt>Size</dt>
-          <dd>{stat ? `${stat.size} B` : '—'}</dd>
-          <dt>Modified</dt>
-          <dd>{stat && stat.modified ? new Date(stat.modified).toLocaleString() : '—'}</dd>
-        </dl>
-      ) : (
-        <p className="muted">No note selected.</p>
+      <dl className="props">
+        <dt>Path</dt>
+        <dd className="mono">{note.path}</dd>
+        <dt>Words</dt>
+        <dd>{words(note.content)}</dd>
+        <dt>Size</dt>
+        <dd>{stat ? `${stat.size} B` : '—'}</dd>
+        <dt>Modified</dt>
+        <dd>{stat && stat.modified ? new Date(stat.modified).toLocaleString() : '—'}</dd>
+      </dl>
+
+      {(Object.keys(fm).length > 0 || fmErrors.length > 0) && (
+        <>
+          <h2 className="pane-title">Properties</h2>
+          <dl className="props" data-testid="properties">
+            {Object.entries(fm).map(([k, v]) => (
+              <div key={k} style={{ display: 'contents' }}>
+                <dt>{k}</dt>
+                <dd>{Array.isArray(v) ? v.join(', ') : v}</dd>
+              </div>
+            ))}
+          </dl>
+          {fmErrors.map((e) => (
+            <p key={e} className="error-text small">
+              {e}
+            </p>
+          ))}
+        </>
       )}
-      <h2 className="pane-title">Links</h2>
-      <p className="muted">Backlinks and relationships arrive in Milestones 3–6.</p>
+
+      {entry && entry.parsed.tags.length > 0 && (
+        <>
+          <h2 className="pane-title">Tags</h2>
+          <p className="chips">
+            {entry.parsed.tags.map((t) => (
+              <span key={t} className="chip">
+                #{t}
+              </span>
+            ))}
+          </p>
+        </>
+      )}
+
+      <h2 className="pane-title">Backlinks ({backlinks.length})</h2>
+      {backlinks.length ? (
+        <ul className="link-list" data-testid="backlinks">
+          {backlinks.map((p) => (
+            <li key={p}>
+              <button type="button" className="link-btn" onClick={() => onOpen(p)}>
+                {noteTitle(p)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">No notes link here.</p>
+      )}
+
+      <h2 className="pane-title">Outgoing links ({outgoing.length})</h2>
+      {outgoing.length ? (
+        <ul className="link-list" data-testid="outgoing">
+          {outgoing.map((l, i) => (
+            <li key={`${l.target}-${i}`}>
+              {l.to ? (
+                <button type="button" className="link-btn" onClick={() => onOpen(l.to!)}>
+                  {noteTitle(l.to)}
+                </button>
+              ) : (
+                <span className="unresolved-text" title="No note with this name yet">
+                  {l.target}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">No links.</p>
+      )}
+
+      {entry && entry.parsed.headings.length > 0 && (
+        <>
+          <h2 className="pane-title">Outline</h2>
+          <ul className="outline">
+            {entry.parsed.headings.map((h, i) => (
+              <li key={i} style={{ paddingLeft: `${(h.level - 1) * 12}px` }}>
+                {h.text}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

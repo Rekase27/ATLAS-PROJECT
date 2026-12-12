@@ -10,6 +10,8 @@ interface DialogProps {
 /** Native <dialog> (focus trapping, Escape to close, accessible modal semantics). */
 export function Dialog({ title, open, onClose, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -17,7 +19,16 @@ export function Dialog({ title, open, onClose, children }: DialogProps) {
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} className="dialog" aria-label={title} onClose={onClose} onCancel={onClose}>
+    // The native 'close' event also fires when we close the dialog programmatically (e.g. moving
+    // from one dialog to the next). Only report closes the user initiated while it was meant to be open.
+    <dialog
+      ref={ref}
+      className="dialog"
+      aria-label={title}
+      onClose={() => {
+        if (openRef.current) onClose();
+      }}
+    >
       <h2 className="dialog-title">{title}</h2>
       {children}
     </dialog>

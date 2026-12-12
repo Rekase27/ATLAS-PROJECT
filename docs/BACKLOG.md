@@ -41,12 +41,27 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [-] Tree keyboard navigation with arrow keys: Milestone 9 accessibility pass
 
 ## Milestone 3: Markdown note engine
-- [ ] Markdown parser (dependency to be proposed), frontmatter, wikilinks `[[...]]`, tags, embeds
-- [ ] Editor with autosave via `Vault.save` + conflict UI
-- [ ] Note create/rename/move/trash UI; link updates on rename (with confirmation)
-- [ ] Rebuildable link index in IndexedDB
+
+- [x] Markdown rendering with micromark + GFM (tables, task lists, strikethrough, autolinks)
+- [x] Safe rendering: raw HTML escaped, dangerous URL schemes dropped, no inline handlers (unit + e2e verified)
+- [x] Frontmatter split + safe subset parser (scalars, inline and block lists); unsupported lines reported, never rewritten
+- [x] Wikilinks `[[Name]]`, `[[Folder/Name]]`, `#heading`, `|alias`, `![[embed]]`; ignored inside code
+- [x] Tags in the body and in frontmatter; ignored in headings, URLs, code and anchors
+- [x] Link resolution: by path suffix or by name (shortest path wins), case-insensitive, Unicode-normalized
+- [x] Source editor with debounced autosave (0.8 s) through hash-checked `Vault.save`; flush on blur, note switch, page hide and mode switch
+- [x] Conflict handling in the UI: a save onto a changed note writes a conflict copy, opens it, and shows a banner (verified with two tabs)
+- [x] Edit / Preview toggle (⌘E, remembered); clicking a link opens the note; unresolved link → confirm → create
+- [x] Inspector: properties, tags, backlinks, outgoing links (unresolved marked), outline
+- [x] Rename / move with optional link updates (preview of affected notes, conflict-safe writes, author's link style kept)
+- [x] Link index derived from files; "Rebuild index" in Settings
+- [~] Index is held in memory and rebuilt on launch. IndexedDB persistence is deferred to the performance work in Milestone 7/10.
+- [-] Embeds render as links; transclusion and image display are deferred (needs an attachment design)
+- [-] Rich editor (syntax highlighting, live preview): textarea for MVP; CodeMirror would be a new dependency (ask first)
+- [-] Folder create/rename/delete as standalone actions (notes can be moved into new folders via rename)
+- [ ] Real-iPad check: iOS smart punctuation may turn `"` into `“` in frontmatter; on-screen keyboard behaviour around the editor
 
 ## Milestone 4: Search and knowledge navigation
+- [ ] Tag browser (clicking a tag currently shows a placeholder message)
 - [ ] Full-text search (dependency to be proposed: MiniSearch), rebuildable
 - [ ] Backlinks, unlinked mentions, tag browser, quick switcher
 
