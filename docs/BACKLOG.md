@@ -9,8 +9,8 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 
 - [x] Git repository initialized (local only, no remote, nothing committed)
 - [x] TypeScript (strict) + Vite + React project, production build
-- [x] Unit test runner (Vitest): 25 tests passing
-- [x] E2E test runner (Playwright WebKit, iPad Pro 11 profile): 4 tests passing
+- [x] Unit test runner (Vitest)
+- [x] E2E test runner (Playwright WebKit, iPad Pro 11 profile)
 - [x] Vault path validation and normalization
 - [x] StorageAdapter interface + MemoryStorage + OpfsStorage
 - [x] Vault integrity layer: no-overwrite create, conflict copies, trash, safe rename, verified saves, cross-tab locks
@@ -24,10 +24,21 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [ ] Older Safari without `createWritable` (pre-26): would need a Worker + sync-access-handle fallback. Decide whether to support it.
 
 ## Milestone 2: Application shell and design
-- [ ] Layout: sidebar (file tree), main pane, inspector; split view/Stage Manager sizes
-- [ ] Design tokens (light/dark), typography, touch targets ≥ 44 pt
-- [ ] Navigation/state model, keyboard shortcuts for hardware keyboards
-- [ ] Vault open/create flow; empty state
+
+- [x] Three-pane layout: file-tree sidebar, note pane, inspector; toggleable, choice remembered
+- [x] Compact layout ≤ 700 px (Slide Over / narrow Split View): side panes become overlays with a scrim and close after a choice
+- [x] Design tokens (type, spacing, radius, colour) for light and dark mode; 44 pt touch targets; safe-area insets; reduced motion
+- [x] Opens the device vault in OPFS. If storage is blocked, falls back to a temporary in-memory vault with a visible warning
+- [x] Empty states (empty vault, nothing selected), loading and error screens
+- [x] New note dialog (folders via "/"); refuses duplicates and invalid paths with an inline error
+- [x] Move to Trash with confirmation; content kept in `.trash/` (verified in e2e)
+- [x] Settings dialog: storage diagnostics, self-check, shortcut list; iCloud stated as not available
+- [x] Hardware keyboard shortcuts: ⌘N new note, ⌘\ sidebar, ⇧⌘I inspector, ⌘, settings
+- [x] Accessible structure: landmarks, tree roles, native modal dialogs, focus-visible rings
+- [!] Real-iPad check: Safari may reserve ⌘N for "new window"; split-view sizes; Pencil and touch feel
+- [-] Multiple vaults / vault switcher: deferred (single device vault for MVP)
+- [-] Folder create/rename, drag-and-drop in the tree: Milestone 3 (with rename and link updates)
+- [-] Tree keyboard navigation with arrow keys: Milestone 9 accessibility pass
 
 ## Milestone 3: Markdown note engine
 - [ ] Markdown parser (dependency to be proposed), frontmatter, wikilinks `[[...]]`, tags, embeds
