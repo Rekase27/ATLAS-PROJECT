@@ -19,6 +19,9 @@ import { SettingsPanel } from './ui/SettingsPanel';
 import { TagsPanel } from './ui/TagsPanel';
 import { CanvasPanel, canvasName } from './ui/canvas/CanvasPanel';
 import { CanvasView } from './ui/canvas/CanvasView';
+import { GraphView } from './ui/graph/GraphView';
+import { PromoteDialog } from './ui/graph/PromoteDialog';
+import { addRelation } from './graph/promote';
 import { noteTitle, toNotePath } from './vault/tree';
 import { CANVAS_DIR, CANVAS_EXT, type NoteSnapshot } from './vault/vault';
 
@@ -37,8 +40,8 @@ function loadPrefs(): Prefs {
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | null;
-type SidebarTab = 'files' | 'search' | 'tags' | 'canvas';
+type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | null;
+type SidebarTab = 'files' | 'search' | 'tags' | 'canvas' | 'graph';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -62,7 +65,9 @@ export function App() {
   const [searchFocus, setSearchFocus] = useState(0);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [recents, setRecents] = useState<string[]>([]);
-  const [mainView, setMainView] = useState<'note' | 'canvas'>('note');
+  const [mainView, setMainView] = useState<'note' | 'canvas' | 'graph'>('note');
+  const [graphOpen, setGraphOpen] = useState({ id: 0, local: false });
+  const [promote, setPromote] = useState<{ from: string; to: string; snapshot: NoteSnapshot; linkText: string } | null>(null);
   const [canvas, setCanvas] = useState<NoteSnapshot | null>(null);
   const [canvasOpenId, setCanvasOpenId] = useState(0);
   const [canvases, setCanvases] = useState<string[]>([]);
@@ -117,6 +122,17 @@ export function App() {
       }
     },
     [vault, compact],
+  );
+
+  const openGraph = useCallback(
+    async (local: boolean) => {
+      await flushRef.current?.();
+      if (compact) setOverlay(null);
+      setCanvasNote(null);
+      setGraphOpen((g) => ({ id: g.id + 1, local }));
+      setMainView('graph');
+    },
+    [compact],
   );
 
   const bumpIndex = () => setIndexVersion((v) => v + 1);
@@ -304,6 +320,44 @@ export function App() {
     setDialog(null);
   };
 
+  const startPromote = async (from: string, to: string) => {
+    if (!vault || !index) return;
+    try {
+      await flushRef.current?.();
+      const snapshot = await vault.read(from); // the preview and the save both use this exact version
+      setPromote({ from, to, snapshot, linkText: index.resolver.linkTextFor(to) });
+      setDialog('promote');
+    } catch (e) {
+      setToast(`Could not read “${noteTitle(from)}”: ${errMsg(e)}`);
+    }
+  };
+
+  const finishPromote = async (name: string) => {
+    setDialog(null);
+    if (!vault || !index || !promote) return;
+    const { from, snapshot, linkText } = promote;
+    const r = addRelation(snapshot.content, name, linkText);
+    if (!r.ok) return setToast(r.reason);
+    try {
+      const res = await vault.save(from, r.content, snapshot.hash);
+      if (res.status === 'conflict') {
+        setBanner(
+          `“${noteTitle(from)}” was changed somewhere else before the relationship was added. The original was kept, and the version with the relationship was saved as “${noteTitle(res.conflictPath)}”.`,
+        );
+        await reload();
+        await rebuildIndex();
+        return;
+      }
+      index.update(from, r.content, res.hash);
+      bumpIndex();
+      setNote((n) => (n && n.path === from ? { path: from, content: r.content, hash: res.hash } : n));
+      setOpenId((n) => n + 1);
+      setToast(`Added “${name}” relationship to ${noteTitle(from)}`);
+    } catch (e) {
+      setToast(`Could not add the relationship: ${errMsg(e)}`);
+    }
+  };
+
   const onCanvasConflict = useCallback(
     async (path: string, conflictPath: string) => {
       setBanner(
@@ -350,7 +404,7 @@ export function App() {
 
   const canvasEntry = canvasNote ? index.get(canvasNote) : undefined;
   const inspectorNote: NoteSnapshot | null =
-    mainView === 'canvas' ? (canvasEntry ? { path: canvasEntry.path, content: canvasEntry.content, hash: canvasEntry.hash } : null) : note;
+    mainView !== 'note' ? (canvasEntry ? { path: canvasEntry.path, content: canvasEntry.content, hash: canvasEntry.hash } : null) : note;
   const sidebarVisible = compact ? overlay === 'sidebar' : prefs.sidebar;
   const inspectorVisible = compact ? overlay === 'inspector' : prefs.inspector;
   const otherNotes = renamePlan ? renamePlan.affected.filter((a) => a.path !== renamePlan.from) : [];
@@ -362,7 +416,7 @@ export function App() {
         <button type="button" className="icon-btn" onClick={() => toggle('sidebar')} aria-label="Toggle sidebar" aria-pressed={sidebarVisible} title={`Sidebar (${shortcutLabel('toggle-sidebar')})`}>
           <Icon name="sidebar" />
         </button>
-        <div className="toolbar-title">{mainView === 'canvas' && canvas ? canvasName(canvas.path) : note ? noteTitle(note.path) : 'ATLAS'}</div>
+        <div className="toolbar-title">{mainView === 'graph' ? 'Graph' : mainView === 'canvas' && canvas ? canvasName(canvas.path) : note ? noteTitle(note.path) : 'ATLAS'}</div>
         <button type="button" className="icon-btn" onClick={() => run('new-note')} aria-label="New note" title={`New note (${shortcutLabel('new-note')})`}>
           <Icon name="plus" />
         </button>
@@ -393,7 +447,7 @@ export function App() {
           <nav className="sidebar" aria-label="Vault">
             <div className="pane-head">
               <div className="tabs" role="tablist" aria-label="Sidebar view">
-                {(['files', 'search', 'tags', 'canvas'] as const).map((t) => (
+                {(['files', 'search', 'tags', 'canvas', 'graph'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
@@ -405,7 +459,7 @@ export function App() {
                       if (t === 'search') setSearchFocus((n) => n + 1);
                     }}
                   >
-                    {t === 'files' ? 'Files' : t === 'search' ? 'Search' : t === 'tags' ? 'Tags' : 'Canvas'}
+                    {t === 'files' ? 'Files' : t === 'search' ? 'Search' : t === 'tags' ? 'Tags' : t === 'canvas' ? 'Canvas' : 'Graph'}
                   </button>
                 ))}
               </div>
@@ -431,11 +485,32 @@ export function App() {
                 }}
               />
             )}
+            {sidebarTab === 'graph' && (
+              <div className="panel">
+                <button type="button" className="btn wide" onClick={() => void openGraph(false)}>
+                  Open graph
+                </button>
+                <button type="button" className="btn wide" disabled={!note} onClick={() => void openGraph(true)}>
+                  {note ? `Local graph of “${noteTitle(note.path)}”` : 'Local graph (open a note first)'}
+                </button>
+                <p className="muted small pad-x">The graph shows links, embeds, tags and relationships from your notes. It never changes them.</p>
+              </div>
+            )}
             {sidebarTab === 'tags' && <TagsPanel index={index} indexVersion={indexVersion} selected={selectedTag} onSelect={setSelectedTag} onOpen={openNote} />}
           </nav>
         )}
-        <main className={mainView === 'canvas' ? 'main canvas-main' : 'main'}>
-          {mainView === 'canvas' && canvas ? (
+        <main className={mainView !== 'note' ? 'main canvas-main' : 'main'}>
+          {mainView === 'graph' ? (
+            <GraphView
+              key={graphOpen.id}
+              index={index}
+              indexVersion={indexVersion}
+              current={note?.path ?? null}
+              initialLocal={graphOpen.local}
+              onOpenNote={openNote}
+              onSelectNote={setCanvasNote}
+            />
+          ) : mainView === 'canvas' && canvas ? (
             <>
               <div className="canvas-header">
                 <h1 id="canvas-title">{canvasName(canvas.path)}</h1>
@@ -455,6 +530,7 @@ export function App() {
                 onSelectNote={setCanvasNote}
                 onConflict={onCanvasConflict}
                 onToast={setToast}
+                onPromote={(from, to) => void startPromote(from, to)}
               />
             </>
           ) : (
@@ -598,6 +674,17 @@ export function App() {
         onConfirm={trashCanvas}
         onClose={() => setDialog(null)}
       />
+      {promote && (
+        <PromoteDialog
+          open={dialog === 'promote'}
+          from={promote.from}
+          to={promote.to}
+          content={promote.snapshot.content}
+          linkText={promote.linkText}
+          onSubmit={(name) => void finishPromote(name)}
+          onClose={() => setDialog(null)}
+        />
+      )}
       <SettingsPanel open={dialog === 'settings'} onClose={() => setDialog(null)} onRebuildIndex={rebuildIndex} />
       {toast && (
         <div className="toast" role="status">

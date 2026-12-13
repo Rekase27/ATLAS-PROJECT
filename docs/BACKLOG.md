@@ -90,16 +90,25 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Note rename retargets cards in every canvas; trashed notes show a placeholder card
 - [x] Canvas sidebar tab, new canvas, move canvas to Trash; inspector shows the selected note card's details
 - [x] Fixed: canvas shortcuts (⌘A, Delete, arrows) didn't work after tapping a toolbar button. Pointer capture failures no longer break gestures
-- [-] Promote a visual connection to a real relationship: moved to Milestone 6 (needs the manual-relationship format first)
+- [x] Promote a visual connection to a real relationship: done in Milestone 6
 - [-] Edge labels and colours editing UI (labels from other tools are displayed and kept)
 - [-] Embedding images/PDFs on the canvas (needs the attachment design)
 - [ ] Real-iPad check: pinch and Pencil feel, Safari's own pinch-zoom/gesture conflicts, performance with many note cards
 
 ## Milestone 6: Knowledge graph
-- [ ] Automatic relationships from links, tags and embeds
-- [ ] Manual relationships stored in frontmatter
-- [ ] Promote a canvas connection to a manual relationship (explicit user action, with confirmation; from Milestone 5)
-- [ ] Graph view (layout dependency to be proposed), filters, local graph
+
+- [x] Automatic relationships: links, embeds and tags from the note index
+- [x] Named manual relationships in frontmatter (`supports: [[Note]]`, block/inline lists, quoted or bare); renames rewrite them
+- [x] Inspector "Relationships" section (outgoing → and incoming ←; unresolved marked)
+- [x] Graph view: d3-force layout, Canvas 2D drawing; links solid, embeds dashed, relationships coloured by name with a legend, optional tag dots
+- [x] Filters (links, embeds, relationships, tags, unlinked notes) remembered; title filter; empty-state messages
+- [x] Local graph around the current note, 1 or 2 steps
+- [x] Tap selects (inspector follows), double-tap / "Open note" opens; pan, pinch, wheel zoom, Fit; keyboard list of notes
+- [x] Promote a canvas connection between two note cards to a named relationship: name check, preview of the exact line, conflict copy if the note changed (verified in e2e)
+- [x] Performance (2,000 notes, Codespace CPU): graph build 23 ms (2,080 nodes / 9,994 edges), local graph 14 ms
+- [-] Saved graph positions, dragging dots, arrowheads for direction (non-goals for now)
+- [-] Promote from the graph view itself (only from the canvas for now)
+- [ ] Real-iPad check: graph frame rate with a large vault, pinch feel, label legibility
 
 ## Milestone 7: Local storage reliability and recovery
 - [ ] Export vault (zip of .md + .atlas) / import via Files app

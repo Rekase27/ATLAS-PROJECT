@@ -151,6 +151,23 @@ export class NoteIndex {
       .map((l) => ({ from: path, to: this.resolver.resolve(l.target), target: l.target, embed: l.embed }));
   }
 
+  /** Named relationships declared in this note's frontmatter. */
+  relationsFrom(path: string): { name: string; to: string | null; target: string }[] {
+    const n = this.notes.get(path);
+    if (!n) return [];
+    return n.parsed.relations.map((r) => ({ name: r.name, to: this.resolver.resolve(r.target), target: r.target }));
+  }
+
+  /** Named relationships other notes declare towards `path`, sorted by note then name. */
+  relationsTo(path: string): { name: string; from: string }[] {
+    const out: { name: string; from: string }[] = [];
+    for (const n of this.notes.values()) {
+      if (n.path === path) continue;
+      for (const r of n.parsed.relations) if (this.resolver.resolve(r.target) === path) out.push({ name: r.name, from: n.path });
+    }
+    return out.sort((a, b) => (a.from === b.from ? (a.name < b.name ? -1 : 1) : a.from < b.from ? -1 : 1));
+  }
+
   /** Notes linking to `path`, each listed once, sorted. */
   backlinks(path: string): string[] {
     const out: string[] = [];

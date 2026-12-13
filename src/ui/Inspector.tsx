@@ -38,6 +38,8 @@ export function Inspector({ vault, index, note, indexVersion, onOpen }: Props) {
   const entry = index.get(note.path);
   const outgoing = index.outgoing(note.path);
   const backlinks = index.backlinks(note.path);
+  const relationsOut = index.relationsFrom(note.path);
+  const relationsIn = index.relationsTo(note.path);
   const fm = entry?.parsed.frontmatter ?? {};
   const fmErrors = entry?.parsed.frontmatterErrors ?? [];
 
@@ -85,6 +87,34 @@ export function Inspector({ vault, index, note, indexVersion, onOpen }: Props) {
             ))}
           </p>
         </>
+      )}
+
+      <h2 className="pane-title">Relationships ({relationsOut.length + relationsIn.length})</h2>
+      {relationsOut.length + relationsIn.length ? (
+        <ul className="link-list" data-testid="relations">
+          {relationsOut.map((r, i) => (
+            <li key={`out-${i}`}>
+              {r.to ? (
+                <button type="button" className="link-btn" onClick={() => onOpen(r.to!)}>
+                  {r.name} → {noteTitle(r.to)}
+                </button>
+              ) : (
+                <span className="unresolved-text" title="No note with this name yet">
+                  {r.name} → {r.target}
+                </span>
+              )}
+            </li>
+          ))}
+          {relationsIn.map((r, i) => (
+            <li key={`in-${i}`}>
+              <button type="button" className="link-btn" onClick={() => onOpen(r.from)}>
+                {r.name} ← {noteTitle(r.from)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">None. Add one as a property, e.g. supports: [[Note]].</p>
       )}
 
       <h2 className="pane-title">Backlinks ({backlinks.length})</h2>

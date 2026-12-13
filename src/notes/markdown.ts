@@ -18,10 +18,16 @@ export interface Tag {
   end: number;
 }
 
+/** A [[link]] inside frontmatter: a named relationship (`name: [[Target]]`). */
+export interface Relation extends WikiLink {
+  name: string; // the frontmatter property, as written
+}
+
 export interface ParsedNote {
   frontmatter: Record<string, FrontmatterValue>;
   frontmatterErrors: string[];
-  links: WikiLink[];
+  links: WikiLink[]; // body only
+  relations: Relation[]; // frontmatter only
   tags: string[]; // unique, lower-cased, includes frontmatter tags
   headings: { level: number; text: string }[];
 }
@@ -119,6 +125,28 @@ function frontmatterTags(fm: Record<string, FrontmatterValue>): string[] {
   return list.map((t) => t.replace(/^#/, '').trim()).filter(Boolean);
 }
 
+const FM_KEY = /^([A-Za-z0-9_\-. ]+?)\s*:/;
+
+/** Wikilinks inside the frontmatter block, each attributed to the property it belongs to. */
+export function extractRelations(text: string, bodyOffset = splitFrontmatter(text).bodyOffset): Relation[] {
+  const out: Relation[] = [];
+  if (bodyOffset === 0) return out;
+  let key: string | null = null;
+  let pos = 0;
+  for (const line of text.slice(0, bodyOffset).split('\n')) {
+    const start = pos;
+    pos += line.length + 1;
+    if (/^\S/.test(line) && !/^-(\s|$)/.test(line)) {
+      const m = FM_KEY.exec(line);
+      key = m ? m[1]! : null;
+    }
+    if (!key || !line.includes('[[')) continue;
+    const span = ' '.repeat(start) + line + ' '.repeat(Math.max(0, text.length - start - line.length));
+    for (const l of extractLinks(text, span)) if (l.target) out.push({ ...l, embed: false, name: key });
+  }
+  return out;
+}
+
 export function parseNote(text: string): ParsedNote {
   const split = splitFrontmatter(text);
   const fm = parseFrontmatter(split.raw);
@@ -132,7 +160,8 @@ export function parseNote(text: string): ParsedNote {
     const h = /^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
     if (h) headings.push({ level: h[1]!.length, text: h[2]! });
   }
-  return { frontmatter: fm.data, frontmatterErrors: fm.errors, links, tags: [...tags].sort(), headings };
+  const relations = extractRelations(text, split.bodyOffset);
+  return { frontmatter: fm.data, frontmatterErrors: fm.errors, links, relations, tags: [...tags].sort(), headings };
 }
 
 // ── Rendering ────────────────────────────────────────────────────────────────
@@ -198,7 +227,8 @@ export function rewriteLinks(text: string, map: (link: WikiLink) => string | nul
   let out = '';
   let pos = 0;
   let changed = 0;
-  for (const l of extractLinks(text, masked)) {
+  const all = [...extractLinks(text, masked), ...extractRelations(text, split.bodyOffset)].sort((a, b) => a.start - b.start);
+  for (const l of all) {
     const next = map(l);
     if (next === null || next === l.target) continue;
     const inner = next + (l.heading ? `#${l.heading}` : '') + (l.alias ? `|${l.alias}` : '');

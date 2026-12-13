@@ -116,6 +116,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 }
 .dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 .dialog-title { margin: 0 0 var(--space-4); font-size: var(--text-lg); }
+.promote-preview { font-family: var(--font-mono); font-size: var(--text-sm); background: var(--surface-2); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); margin: 0; white-space: pre-wrap; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-6); }
 .field { display: grid; gap: var(--space-2); }
 .field span { font-size: var(--text-sm); color: var(--muted); }
@@ -171,7 +172,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 
 /* ── Milestone 4: sidebar tabs, search, tags, quick switcher ──── */
 .tabs { display: flex; gap: 2px; background: var(--surface-2); border-radius: var(--radius-sm); padding: 2px; margin: var(--space-2) 0; }
-.tab { border: none; background: transparent; color: var(--muted); min-height: 36px; padding: 0 var(--space-3); border-radius: 6px; font-size: var(--text-sm); }
+.tab { flex: 1 1 auto; min-width: 0; border: none; background: transparent; color: var(--muted); min-height: 36px; padding: 0 var(--space-1); border-radius: 6px; font-size: var(--text-sm); }
 .tab.active { background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .panel { padding: 0 var(--space-2) var(--space-4); }
 .pad-x { padding: 0 var(--space-2); }
@@ -245,3 +246,16 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .canvas-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; color: var(--fg); }
 .btn.wide { width: 100%; justify-content: center; margin: var(--space-2) 0; }
 .result.selected { background: var(--accent-soft); }
+
+/* ── Graph ─────────────────────────────────────────────── */
+.canvas.graph { background-image: none; }
+.canvas.graph canvas { position: absolute; inset: 0; display: block; }
+.graph-search { min-width: 140px; flex: 1 1 140px; max-width: 220px; }
+.graph-legend { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: 0 var(--space-4) var(--space-2); font-size: var(--text-sm); color: var(--muted); }
+.legend-item { display: inline-flex; align-items: center; gap: var(--space-1); }
+.legend-swatch { width: 14px; height: 3px; border-radius: 2px; background: var(--accent); }
+.sr-only, .sr-only-focusable:not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.graph-list:focus-within { position: static; display: flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; margin: 0; padding: var(--space-2) var(--space-4); max-height: 30%; overflow: auto; border-top: 1px solid var(--border); }
+.graph-list button { min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); }
+.graph-list button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
+.graph-wrap .canvas-toolbar { flex-wrap: wrap; overflow: visible; }

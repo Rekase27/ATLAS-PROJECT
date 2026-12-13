@@ -15,7 +15,7 @@ function referrers(index: NoteIndex, from: string): { path: string; links: numbe
   const out: { path: string; links: number }[] = [];
   for (const path of index.paths) {
     const n = index.get(path)!;
-    const count = n.parsed.links.filter((l) => l.target && index.resolver.resolve(l.target) === from).length;
+    const count = [...n.parsed.links, ...n.parsed.relations].filter((l) => l.target && index.resolver.resolve(l.target) === from).length;
     if (count) out.push({ path, links: count });
   }
   return out;

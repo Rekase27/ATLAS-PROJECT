@@ -89,10 +89,10 @@ describe('renderNote', () => {
 });
 
 describe('rewriteLinks', () => {
-  it('rewrites matching targets, keeps heading/alias/embed, skips code and frontmatter', () => {
+  it('rewrites matching targets, keeps heading/alias/embed, skips code; frontmatter relationships are rewritten too', () => {
     const t = '---\nx: "[[Old]]"\n---\n[[Old]] [[Old#H|al]] ![[Old]] `[[Old]]` [[Other]]';
     const r = rewriteLinks(t, (l) => (l.target === 'Old' ? 'New' : null));
-    expect(r.changed).toBe(3);
-    expect(r.text).toBe('---\nx: "[[Old]]"\n---\n[[New]] [[New#H|al]] ![[New]] `[[Old]]` [[Other]]');
+    expect(r.changed).toBe(4);
+    expect(r.text).toBe('---\nx: "[[New]]"\n---\n[[New]] [[New#H|al]] ![[New]] `[[Old]]` [[Other]]');
   });
 });

@@ -14,7 +14,7 @@ NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory
 | Data | Location | Authoritative? |
 |---|---|---|
 | Note content | `<path>.md` files in the vault | **Yes** |
-| Manual semantic relationships | Note frontmatter (default; see open decisions) | Yes (part of the Markdown) |
+| Manual semantic relationships | Note frontmatter: any property whose value holds `[[links]]`, e.g. `supports: [[Thesis]]` | Yes (part of the Markdown) |
 | Canvas layout (position, size, grouping) | `.atlas/canvas/*.canvas` (JSON Canvas 1.0 format) | Yes for layout only — never holds knowledge relationships |
 | Search / link / graph indexes | IndexedDB | **No** — disposable, rebuilt from files |
 | Deleted notes | `.trash/<timestamp>/<original path>` | Kept until the user empties trash |
@@ -72,11 +72,29 @@ NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory
   Unknown properties are kept on load and written back unchanged.
 - Node types: `file` (a note card, rendered from the index), `text` (Markdown that lives only in the canvas), `group`.
 - **Layout only.** Edges are visual connections; they are never read by the link index and never written into notes.
-  Removing a card never touches the note. Promoting an edge to a real relationship waits for the Milestone 6
-  relationship format.
+  Removing a card never touches the note. A connection between two note cards can be promoted to a named
+  relationship (Milestone 6), only through an explicit, previewed dialog.
 - Saves go through `Vault.saveCanvas` with the same hash check as notes: a concurrent change produces a conflict copy.
 - A file that fails validation opens **read-only** and is never saved over.
 - Renaming a note retargets cards in every canvas (`rename.ts` → `retargetFile`); a trashed note shows a placeholder card.
 - Input: one Pointer Events path for touch, Pencil and mouse. One finger pans, two pinch-zoom, Pencil on empty space
   draws a selection marquee (mouse: Shift-drag). Dragging a group carries the cards fully inside it.
   Undo/redo history is kept in memory per open canvas (100 steps). The viewport is remembered per canvas in localStorage.
+
+## Knowledge graph (Milestone 6, `src/graph/`, `src/ui/graph/`)
+
+- **Relationships.** Body wikilinks are links (`![[…]]` = embeds). Wikilinks inside frontmatter are *named
+  relationships*: the property name is the relationship (`supports: [[Thesis]]`, block or inline lists,
+  quoted or bare). Obsidian reads the same format. `parseNote` returns them as `relations`; `NoteIndex.relationsFrom`
+  / `relationsTo` resolve them. Renaming a note rewrites them like body links.
+- **Graph model** (`model.ts`): `buildGraph(index, filter)` → notes, optional tag nodes, and link / embed /
+  relation / tag edges (deduplicated; self-links and unresolved targets dropped). `localGraph` keeps nodes
+  within 1–2 steps. Pure and disposable; 2,000 notes build in ~25 ms (Codespace CPU).
+- **Layout and drawing:** `d3-force` (ISC, ~28 KB with its three helpers) computes positions; ATLAS draws on a
+  `<canvas>` 2D context (`render.ts`) with the canvas view's pan / pinch / wheel model. Tap selects (the inspector
+  follows), double-tap opens. A visually hidden list of notes is the keyboard and screen-reader path.
+  Filters are remembered in localStorage; positions are not stored.
+- **Promote** (`promote.ts`): `addRelation` is a pure text edit that only adds a line or list item. It refuses
+  reserved names (`tags`, `aliases`), duplicates, scalar values and unreadable frontmatter. The dialog previews
+  the exact line; the save uses the hash of the version that was previewed, so a concurrent change produces a
+  conflict copy.

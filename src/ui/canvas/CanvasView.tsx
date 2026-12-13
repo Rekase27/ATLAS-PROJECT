@@ -22,6 +22,8 @@ interface Props {
   onSelectNote: (path: string | null) => void;
   onConflict: (path: string, conflictPath: string) => void;
   onToast: (msg: string) => void;
+  /** Offer to turn a connection between two note cards into a named relationship (explicit, confirmed). */
+  onPromote: (from: string, to: string) => void;
 }
 
 type Gesture =
@@ -104,6 +106,12 @@ export function CanvasView(p: Props) {
   const byId = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc]);
   const selectedNodes = selection.map((id) => byId.get(id)).filter((n): n is CanvasNode => !!n);
   const single = selectedNodes.length === 1 ? selectedNodes[0]! : null;
+  const edge = selection.length === 1 ? doc.edges.find((e) => e.id === selection[0]) : undefined;
+  const edgeEnds = edge ? ([byId.get(edge.fromNode), byId.get(edge.toNode)] as const) : null;
+  const promotable =
+    edgeEnds && edgeEnds[0]?.type === 'file' && edgeEnds[1]?.type === 'file' && edgeEnds[0].file && edgeEnds[1].file && p.index.get(edgeEnds[0].file) && p.index.get(edgeEnds[1].file)
+      ? { from: edgeEnds[0].file, to: edgeEnds[1].file }
+      : null;
 
   useEffect(() => {
     p.onSelectNote(single?.type === 'file' ? (single.file ?? null) : null);
@@ -509,6 +517,16 @@ export function CanvasView(p: Props) {
             onClick={() => setRenaming(single.id)}
           >
             Rename group
+          </button>
+        )}
+        {promotable && (
+          <button
+            type="button"
+            className="tool"
+            onClick={() => p.onPromote(promotable.from, promotable.to)}
+            title="Write this connection into the note as a named relationship. Asks first."
+          >
+            Make relationship…
           </button>
         )}
         <button type="button" className="tool" disabled={readOnly || !selection.length} onClick={deleteSelection} aria-label="Remove from canvas">

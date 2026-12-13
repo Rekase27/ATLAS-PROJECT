@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "ATLAS \u2014 visual knowledge environment (iPad-first PWA)",
+  "description": "ATLAS — visual knowledge environment (iPad-first PWA)",
   "scripts": {
     "dev": "vite",
     "build": "npm run typecheck && vite build",
@@ -15,6 +15,7 @@
     "test:perf": "ATLAS_PERF=1 vitest run tests/unit/index.perf.test.ts"
   },
   "dependencies": {
+    "d3-force": "^3.0.1",
     "micromark": "^4.0.3",
     "micromark-extension-gfm": "^3.0.0",
     "minisearch": "^7.2.0",
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
+    "@types/d3-force": "^3.0.10",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
