@@ -1,5 +1,7 @@
 # ATLAS
 
+Second brain for AI and more.
+
 Visual knowledge environment — iPad-first, runs in Safari and as a Home Screen PWA.
 Markdown files are the source of truth for note content.
 
