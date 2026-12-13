@@ -1,5 +1,5 @@
 import { sha256 } from '../storage/hash';
-import { TRASH_DIR, extname, isReserved, joinPath, normalizePath, splitPath } from '../storage/paths';
+import { ATLAS_DIR, TRASH_DIR, extname, isReserved, joinPath, normalizePath, splitPath } from '../storage/paths';
 import { FileExistsError, type StorageAdapter } from '../storage/types';
 
 export interface NoteSnapshot {
@@ -19,6 +19,23 @@ export class NotAMarkdownNoteError extends Error {
     super(`Not a Markdown note: ${path}`);
     this.name = 'NotAMarkdownNoteError';
   }
+}
+
+export const CANVAS_DIR = `${ATLAS_DIR}/canvas`;
+export const CANVAS_EXT = '.canvas';
+
+export class NotACanvasError extends Error {
+  constructor(path: string) {
+    super(`Not a canvas file: ${path}`);
+    this.name = 'NotACanvasError';
+  }
+}
+
+/** Canvas layout files live only in .atlas/canvas/ and end in .canvas (JSON Canvas–style). */
+export function assertCanvasPath(path: string): string {
+  const p = normalizePath(path);
+  if (!p.startsWith(`${CANVAS_DIR}/`) || extname(p).toLowerCase() !== CANVAS_EXT) throw new NotACanvasError(p);
+  return p;
 }
 
 function assertNotePath(path: string): string {
@@ -61,13 +78,19 @@ export class Vault {
   }
 
   async read(path: string): Promise<NoteSnapshot> {
-    const p = assertNotePath(path);
+    return this.readFile(assertNotePath(path));
+  }
+
+  private async readFile(p: string): Promise<NoteSnapshot> {
     const content = await this.storage.readText(p);
     return { path: p, content, hash: await sha256(content) };
   }
 
   async create(path: string, content = ''): Promise<NoteSnapshot> {
-    const p = assertNotePath(path);
+    return this.createFile(assertNotePath(path), content);
+  }
+
+  private async createFile(p: string, content: string): Promise<NoteSnapshot> {
     if (await this.storage.exists(p)) throw new FileExistsError(p);
     await this.storage.writeText(p, content);
     return { path: p, content, hash: await sha256(content) };
@@ -97,7 +120,10 @@ export class Vault {
 
   /** Moves a note to .trash/<timestamp>/<original path>. Returns the trash path. */
   async trash(path: string): Promise<string> {
-    const p = assertNotePath(path);
+    return this.trashFile(assertNotePath(path));
+  }
+
+  private async trashFile(p: string): Promise<string> {
     const stamp = timestamp(this.now()).replace(' ', '_');
     let dest = joinPath(TRASH_DIR, stamp, p);
     if (await this.storage.exists(dest)) dest = await this.freePath(dest, 'dup');
@@ -111,6 +137,30 @@ export class Vault {
     const dst = assertNotePath(to);
     if (await this.storage.exists(dst)) throw new FileExistsError(dst);
     await this.storage.move(src, dst);
+  }
+
+  // ── Canvas layout files: same integrity rules as notes ─────────────────────
+
+  async listCanvases(): Promise<string[]> {
+    const entries = await this.storage.list(CANVAS_DIR);
+    return entries.filter((e) => e.kind === 'file' && extname(e.path).toLowerCase() === CANVAS_EXT).map((e) => e.path);
+  }
+
+  async readCanvas(path: string): Promise<NoteSnapshot> {
+    return this.readFile(assertCanvasPath(path));
+  }
+
+  async createCanvas(path: string, content: string): Promise<NoteSnapshot> {
+    return this.createFile(assertCanvasPath(path), content);
+  }
+
+  async saveCanvas(path: string, content: string, baseHash: string): Promise<SaveResult> {
+    const p = assertCanvasPath(path);
+    return withLock(p, () => this.saveLocked(p, content, baseHash));
+  }
+
+  async trashCanvas(path: string): Promise<string> {
+    return this.trashFile(assertCanvasPath(path));
   }
 
   /** Finds "name (label).md", "name (label 2).md", … that does not exist yet. */

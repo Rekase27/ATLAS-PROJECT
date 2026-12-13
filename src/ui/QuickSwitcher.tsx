@@ -6,6 +6,7 @@ import { Dialog } from './Dialog';
 
 interface Props {
   open: boolean;
+  title?: string;
   paths: string[];
   recents: string[];
   onOpen: (path: string) => void;
@@ -15,7 +16,7 @@ interface Props {
 
 type Item = { kind: 'note'; path: string } | { kind: 'create'; name: string };
 
-export function QuickSwitcher({ open, paths, recents, onOpen, onCreate, onClose }: Props) {
+export function QuickSwitcher({ open, title = 'Open note', paths, recents, onOpen, onCreate, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
 
@@ -71,7 +72,7 @@ export function QuickSwitcher({ open, paths, recents, onOpen, onCreate, onClose 
   };
 
   return (
-    <Dialog title="Open note" open={open} onClose={onClose}>
+    <Dialog title={title} open={open} onClose={onClose}>
       <input
         className="panel-input"
         autoFocus

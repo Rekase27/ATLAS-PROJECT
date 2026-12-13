@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { matchShortcut, shortcutLabel, type Command } from './app/shortcuts';
 import { useMediaQuery } from './app/useMediaQuery';
 import { useVault } from './app/useVault';
+import { emptyCanvas, serializeCanvas } from './canvas/model';
 import { stripMd } from './notes/links';
 import { NoteIndex } from './notes/noteIndex';
 import { applyRename, planRename, type RenamePlan } from './notes/rename';
@@ -16,8 +17,10 @@ import { QuickSwitcher } from './ui/QuickSwitcher';
 import { SearchPanel } from './ui/SearchPanel';
 import { SettingsPanel } from './ui/SettingsPanel';
 import { TagsPanel } from './ui/TagsPanel';
+import { CanvasPanel, canvasName } from './ui/canvas/CanvasPanel';
+import { CanvasView } from './ui/canvas/CanvasView';
 import { noteTitle, toNotePath } from './vault/tree';
-import type { NoteSnapshot } from './vault/vault';
+import { CANVAS_DIR, CANVAS_EXT, type NoteSnapshot } from './vault/vault';
 
 const PREFS_KEY = 'atlas.ui.v1';
 interface Prefs {
@@ -34,8 +37,8 @@ function loadPrefs(): Prefs {
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | null;
-type SidebarTab = 'files' | 'search' | 'tags';
+type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | null;
+type SidebarTab = 'files' | 'search' | 'tags' | 'canvas';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -59,6 +62,11 @@ export function App() {
   const [searchFocus, setSearchFocus] = useState(0);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [recents, setRecents] = useState<string[]>([]);
+  const [mainView, setMainView] = useState<'note' | 'canvas'>('note');
+  const [canvas, setCanvas] = useState<NoteSnapshot | null>(null);
+  const [canvasOpenId, setCanvasOpenId] = useState(0);
+  const [canvases, setCanvases] = useState<string[]>([]);
+  const [canvasNote, setCanvasNote] = useState<string | null>(null);
   const [renamePlan, setRenamePlan] = useState<RenamePlan | null>(null);
   const [linkTarget, setLinkTarget] = useState('');
   const flushRef = useRef<(() => Promise<void>) | null>(null);
@@ -87,6 +95,30 @@ export function App() {
     void rebuildIndex();
   }, [rebuildIndex]);
 
+  const refreshCanvases = useCallback(async () => {
+    if (vault) setCanvases((await vault.listCanvases()).sort());
+  }, [vault]);
+  useEffect(() => {
+    void refreshCanvases();
+  }, [refreshCanvases]);
+
+  const openCanvas = useCallback(
+    async (path: string) => {
+      if (!vault) return;
+      await flushRef.current?.();
+      if (compact) setOverlay(null);
+      try {
+        setCanvas(await vault.readCanvas(path));
+        setCanvasOpenId((n) => n + 1);
+        setCanvasNote(null);
+        setMainView('canvas');
+      } catch (e) {
+        setToast(`Could not open canvas: ${errMsg(e)}`);
+      }
+    },
+    [vault, compact],
+  );
+
   const bumpIndex = () => setIndexVersion((v) => v + 1);
 
   const openNote = useCallback(
@@ -98,6 +130,7 @@ export function App() {
       if (compact) setOverlay(null);
       try {
         setNote(await vault.read(path));
+        setMainView('note');
         setOpenId((n) => n + 1);
         setRecents((r) => [path, ...r.filter((p) => p !== path)].slice(0, 20));
       } catch (e) {
@@ -162,8 +195,8 @@ export function App() {
 
   // ── Note operations ──────────────────────────────────────────────
 
-  const createNoteAt = async (input: string): Promise<boolean> => {
-    if (!vault) return false;
+  const createNoteAt = async (input: string, open = true): Promise<string | null> => {
+    if (!vault) return null;
     try {
       const path = toNotePath(input);
       const content = `# ${noteTitle(path)}\n`;
@@ -172,11 +205,13 @@ export function App() {
       bumpIndex();
       setDialog(null);
       await reload();
-      await openNote(created.path);
-      return true;
+      if (open) await openNote(created.path);
+      return created.path;
     } catch (e) {
-      setDialogError(e instanceof FileExistsError ? 'A note with that name already exists.' : errMsg(e));
-      return false;
+      const msg = e instanceof FileExistsError ? 'A note with that name already exists.' : errMsg(e);
+      setDialogError(msg);
+      if (!open) setToast(msg);
+      return null;
     }
   };
 
@@ -224,6 +259,7 @@ export function App() {
       await openNote(plan.to);
       const parts = [`Renamed to “${noteTitle(plan.to)}”`];
       if (updateLinks) parts.push(`${res.updated.length} note(s) updated`);
+      if (res.canvases.length) parts.push(`${res.canvases.length} canvas(es) updated`);
       setToast(parts.join(' · '));
       if (res.conflicts.length || res.failed.length) {
         setBanner(
@@ -238,6 +274,46 @@ export function App() {
       setDialog('rename');
     }
   };
+
+  const createCanvas = async (input: string) => {
+    if (!vault) return;
+    const name = input.trim().replace(/\.canvas$/i, '');
+    if (name.includes('/')) return setDialogError('Canvas names cannot contain “/”.');
+    try {
+      const created = await vault.createCanvas(`${CANVAS_DIR}/${name}${CANVAS_EXT}`, serializeCanvas(emptyCanvas()));
+      setDialog(null);
+      await refreshCanvases();
+      await openCanvas(created.path);
+    } catch (e) {
+      setDialogError(e instanceof FileExistsError ? 'A canvas with that name already exists.' : errMsg(e));
+    }
+  };
+
+  const trashCanvas = async () => {
+    if (!vault || !canvas) return;
+    try {
+      await flushRef.current?.();
+      await vault.trashCanvas(canvas.path);
+      setToast(`Moved canvas “${canvasName(canvas.path)}” to Trash`);
+      setCanvas(null);
+      setMainView('note');
+      await refreshCanvases();
+    } catch (e) {
+      setToast(`Could not move to Trash: ${errMsg(e)}`);
+    }
+    setDialog(null);
+  };
+
+  const onCanvasConflict = useCallback(
+    async (path: string, conflictPath: string) => {
+      setBanner(
+        `Canvas “${canvasName(path)}” was changed somewhere else. The original was kept, and your layout was saved as “${canvasName(conflictPath)}”, which is now open.`,
+      );
+      await refreshCanvases();
+      await openCanvas(conflictPath);
+    },
+    [refreshCanvases, openCanvas],
+  );
 
   const onSaved = useCallback(
     (path: string, content: string, hash: string) => {
@@ -272,6 +348,9 @@ export function App() {
     );
   if (!index) return <div className="splash">Indexing notes…</div>;
 
+  const canvasEntry = canvasNote ? index.get(canvasNote) : undefined;
+  const inspectorNote: NoteSnapshot | null =
+    mainView === 'canvas' ? (canvasEntry ? { path: canvasEntry.path, content: canvasEntry.content, hash: canvasEntry.hash } : null) : note;
   const sidebarVisible = compact ? overlay === 'sidebar' : prefs.sidebar;
   const inspectorVisible = compact ? overlay === 'inspector' : prefs.inspector;
   const otherNotes = renamePlan ? renamePlan.affected.filter((a) => a.path !== renamePlan.from) : [];
@@ -283,7 +362,7 @@ export function App() {
         <button type="button" className="icon-btn" onClick={() => toggle('sidebar')} aria-label="Toggle sidebar" aria-pressed={sidebarVisible} title={`Sidebar (${shortcutLabel('toggle-sidebar')})`}>
           <Icon name="sidebar" />
         </button>
-        <div className="toolbar-title">{note ? noteTitle(note.path) : 'ATLAS'}</div>
+        <div className="toolbar-title">{mainView === 'canvas' && canvas ? canvasName(canvas.path) : note ? noteTitle(note.path) : 'ATLAS'}</div>
         <button type="button" className="icon-btn" onClick={() => run('new-note')} aria-label="New note" title={`New note (${shortcutLabel('new-note')})`}>
           <Icon name="plus" />
         </button>
@@ -314,7 +393,7 @@ export function App() {
           <nav className="sidebar" aria-label="Vault">
             <div className="pane-head">
               <div className="tabs" role="tablist" aria-label="Sidebar view">
-                {(['files', 'search', 'tags'] as const).map((t) => (
+                {(['files', 'search', 'tags', 'canvas'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
@@ -326,7 +405,7 @@ export function App() {
                       if (t === 'search') setSearchFocus((n) => n + 1);
                     }}
                   >
-                    {t === 'files' ? 'Files' : t === 'search' ? 'Search' : 'Tags'}
+                    {t === 'files' ? 'Files' : t === 'search' ? 'Search' : t === 'tags' ? 'Tags' : 'Canvas'}
                   </button>
                 ))}
               </div>
@@ -341,10 +420,44 @@ export function App() {
             {sidebarTab === 'search' && (
               <SearchPanel index={index} indexVersion={indexVersion} query={searchQuery} focusToken={searchFocus} onQuery={setSearchQuery} onOpen={openNote} />
             )}
+            {sidebarTab === 'canvas' && (
+              <CanvasPanel
+                canvases={canvases}
+                active={mainView === 'canvas' ? (canvas?.path ?? null) : null}
+                onOpen={openCanvas}
+                onNew={() => {
+                  setDialogError(null);
+                  setDialog('new-canvas');
+                }}
+              />
+            )}
             {sidebarTab === 'tags' && <TagsPanel index={index} indexVersion={indexVersion} selected={selectedTag} onSelect={setSelectedTag} onOpen={openNote} />}
           </nav>
         )}
-        <main className="main">
+        <main className={mainView === 'canvas' ? 'main canvas-main' : 'main'}>
+          {mainView === 'canvas' && canvas ? (
+            <>
+              <div className="canvas-header">
+                <h1 id="canvas-title">{canvasName(canvas.path)}</h1>
+                <button type="button" className="icon-btn" aria-label="Move canvas to Trash" title="Move canvas to Trash" onClick={() => setDialog('trash-canvas')}>
+                  <Icon name="trash" />
+                </button>
+              </div>
+              <CanvasView
+                key={`${canvas.path}:${canvasOpenId}`}
+                vault={state.vault}
+                snapshot={canvas}
+                index={index}
+                indexVersion={indexVersion}
+                flushRef={flushRef}
+                onOpenNote={openNote}
+                onCreateNote={(name) => createNoteAt(name, false)}
+                onSelectNote={setCanvasNote}
+                onConflict={onCanvasConflict}
+                onToast={setToast}
+              />
+            </>
+          ) : (
           <NotePane
             vault={state.vault}
             note={note}
@@ -374,6 +487,7 @@ export function App() {
             onSaved={onSaved}
             onConflict={onConflict}
           />
+          )}
         </main>
         {inspectorVisible && (
           <aside className="inspector" aria-label="Inspector">
@@ -385,7 +499,7 @@ export function App() {
                 </button>
               </div>
             )}
-            <Inspector vault={state.vault} index={index} note={note} indexVersion={indexVersion} onOpen={openNote} />
+            <Inspector vault={state.vault} index={index} note={inspectorNote} indexVersion={indexVersion} onOpen={openNote} />
           </aside>
         )}
         {compact && overlay && <div className="scrim" onClick={() => setOverlay(null)} aria-hidden="true" />}
@@ -459,10 +573,29 @@ export function App() {
         }}
         onCreate={(name) => {
           setDialogError(null);
-          void createNoteAt(name).then((ok) => {
-            if (!ok) setDialog('new');
+          void createNoteAt(name).then((path) => {
+            if (!path) setDialog('new');
           });
         }}
+        onClose={() => setDialog(null)}
+      />
+      <PromptDialog
+        title="New canvas"
+        label="Canvas name"
+        open={dialog === 'new-canvas'}
+        initial=""
+        confirmLabel="Create"
+        error={dialogError}
+        onSubmit={createCanvas}
+        onClose={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        title="Move canvas to Trash?"
+        message={canvas ? `The canvas “${canvasName(canvas.path)}” will be moved to the vault’s Trash. Notes on it are not affected.` : ''}
+        open={dialog === 'trash-canvas'}
+        confirmLabel="Move to Trash"
+        destructive
+        onConfirm={trashCanvas}
         onClose={() => setDialog(null)}
       />
       <SettingsPanel open={dialog === 'settings'} onClose={() => setDialog(null)} onRebuildIndex={rebuildIndex} />

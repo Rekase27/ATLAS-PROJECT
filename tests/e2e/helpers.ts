@@ -23,3 +23,34 @@ export async function withPersistentContext(
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+import type { Page } from '@playwright/test';
+
+/** Reads a file from the OPFS vault ('vault' folder); null if missing. */
+export async function readVaultFile(page: Page, path: string): Promise<string | null> {
+  return page.evaluate(async (p) => {
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('vault');
+    const parts = p.split('/');
+    try {
+      for (const seg of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(seg);
+      return await (await (await dir.getFileHandle(parts.at(-1)!)).getFile()).text();
+    } catch {
+      return null;
+    }
+  }, path);
+}
+
+/** Writes a file directly into the OPFS vault, simulating an outside change. */
+export async function writeVaultFile(page: Page, path: string, content: string): Promise<void> {
+  await page.evaluate(
+    async ({ p, c }) => {
+      let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('vault', { create: true });
+      const parts = p.split('/');
+      for (const seg of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(seg, { create: true });
+      const w = await (await dir.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
+      await w.write(c);
+      await w.close();
+    },
+    { p: path, c: content },
+  );
+}

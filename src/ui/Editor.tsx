@@ -16,7 +16,7 @@ interface Props {
 /** Plain Markdown source editor. Remount with key={path} for each note. */
 export function Editor({ vault, note, onSaved, onConflict, flushRef }: Props) {
   const { text, setText, status, error, flush } = useAutosave({
-    vault,
+    save: (content, hash) => vault.save(note.path, content, hash),
     path: note.path,
     initialContent: note.content,
     initialHash: note.hash,

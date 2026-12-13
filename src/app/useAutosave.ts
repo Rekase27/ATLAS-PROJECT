@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Vault } from '../vault/vault';
+import type { SaveResult } from '../vault/vault';
 
 export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 
 interface Options {
-  vault: Vault;
+  /** Hash-checked save, e.g. vault.save or vault.saveCanvas bound to the path. */
+  save: (content: string, baseHash: string) => Promise<SaveResult>;
   path: string;
   initialContent: string;
   initialHash: string;
@@ -15,10 +16,10 @@ interface Options {
 }
 
 /**
- * Debounced autosave through Vault.save (hash-checked, never overwrites concurrent changes).
+ * Debounced autosave through a hash-checked Vault save (never overwrites concurrent changes).
  * Saves are serialized; pending edits are flushed on blur, note switch, and when the page is hidden.
  */
-export function useAutosave({ vault, path, initialContent, initialHash, delayMs = 800, onSaved, onConflict }: Options) {
+export function useAutosave({ save, path, initialContent, initialHash, delayMs = 800, onSaved, onConflict }: Options) {
   const [text, setTextState] = useState(initialContent);
   const [status, setStatus] = useState<SaveStatus>('saved');
   const [error, setError] = useState<string | null>(null);
@@ -28,8 +29,8 @@ export function useAutosave({ vault, path, initialContent, initialHash, delayMs 
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stoppedRef = useRef(false); // after a conflict this editor no longer writes to `path`
-  const cbRef = useRef({ onSaved, onConflict });
-  cbRef.current = { onSaved, onConflict };
+  const cbRef = useRef({ onSaved, onConflict, save });
+  cbRef.current = { onSaved, onConflict, save };
 
   const flush = useCallback((): Promise<void> => {
     if (timerRef.current) {
@@ -41,7 +42,7 @@ export function useAutosave({ vault, path, initialContent, initialHash, delayMs 
       if (stoppedRef.current || content === savedRef.current) return;
       setStatus('saving');
       try {
-        const r = await vault.save(path, content, hashRef.current);
+        const r = await cbRef.current.save(content, hashRef.current);
         if (r.status === 'conflict') {
           stoppedRef.current = true;
           savedRef.current = content;
@@ -59,7 +60,7 @@ export function useAutosave({ vault, path, initialContent, initialHash, delayMs 
       }
     });
     return chainRef.current;
-  }, [vault, path]);
+  }, [path]);
 
   const setText = useCallback(
     (value: string) => {

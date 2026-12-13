@@ -73,7 +73,7 @@ describe('rename with link updates', () => {
       { path: 'Old.md', links: 1 },
     ]);
     const res = await applyRename(v, idx, plan, true);
-    expect(res).toEqual({ updated: ['A.md', 'Projects/New.md'], conflicts: [], failed: [] });
+    expect(res).toEqual({ updated: ['A.md', 'Projects/New.md'], canvases: [], conflicts: [], failed: [] });
     expect(await v.storage.readText('A.md')).toBe('see [[New]] and [[New#H|alias]] and `[[Old]]`');
     expect(await v.storage.readText('Projects/New.md')).toBe('self [[New]]');
     expect(await v.storage.readText('B.md')).toBe('see [[Folder/Old]] nope');

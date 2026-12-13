@@ -15,7 +15,7 @@ NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory
 |---|---|---|
 | Note content | `<path>.md` files in the vault | **Yes** |
 | Manual semantic relationships | Note frontmatter (default; see open decisions) | Yes (part of the Markdown) |
-| Canvas layout (position, size, grouping) | `.atlas/canvas/*.json` | Yes for layout only — never holds knowledge relationships |
+| Canvas layout (position, size, grouping) | `.atlas/canvas/*.canvas` (JSON Canvas 1.0 format) | Yes for layout only — never holds knowledge relationships |
 | Search / link / graph indexes | IndexedDB | **No** — disposable, rebuilt from files |
 | Deleted notes | `.trash/<timestamp>/<original path>` | Kept until the user empties trash |
 
@@ -65,3 +65,18 @@ NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory
 - Unlinked mentions: candidates come from the search index (exact terms), then an exact whole-word scan.
   Titles with no letters or digits fall back to a full scan.
 - Snippets and highlights are built as text segments and rendered by React; no HTML injection path.
+
+## Canvas (Milestone 5, `src/canvas/`, `src/ui/canvas/`)
+
+- Files: `.atlas/canvas/<name>.canvas`, JSON Canvas 1.0 shape (`nodes` + `edges`), so other tools can read them.
+  Unknown properties are kept on load and written back unchanged.
+- Node types: `file` (a note card, rendered from the index), `text` (Markdown that lives only in the canvas), `group`.
+- **Layout only.** Edges are visual connections; they are never read by the link index and never written into notes.
+  Removing a card never touches the note. Promoting an edge to a real relationship waits for the Milestone 6
+  relationship format.
+- Saves go through `Vault.saveCanvas` with the same hash check as notes: a concurrent change produces a conflict copy.
+- A file that fails validation opens **read-only** and is never saved over.
+- Renaming a note retargets cards in every canvas (`rename.ts` → `retargetFile`); a trashed note shows a placeholder card.
+- Input: one Pointer Events path for touch, Pencil and mouse. One finger pans, two pinch-zoom, Pencil on empty space
+  draws a selection marquee (mouse: Shift-drag). Dragging a group carries the cards fully inside it.
+  Undo/redo history is kept in memory per open canvas (100 steps). The viewport is remembered per canvas in localStorage.

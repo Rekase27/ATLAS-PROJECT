@@ -77,13 +77,28 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [ ] Real-iPad check: ⌘O / ⇧⌘F may be taken by Safari; search speed on the device
 
 ## Milestone 5: Visual canvas
-- [ ] `.atlas/canvas/*.json` format (JSON Canvas–style); notes as cards, text cards, groups
-- [ ] Pan/zoom/pinch, Apple Pencil-friendly selection, freeform + structured (grid/column) arrangement
-- [ ] Canvas edges are visual only and never create semantic relationships unless the user explicitly promotes them
+
+- [x] `.atlas/canvas/*.canvas` files in JSON Canvas 1.0 format; unknown properties preserved; invalid files open read-only and are never overwritten
+- [x] Note cards (rendered note), Markdown text cards, groups (renameable; dragging a group moves the cards inside it)
+- [x] Visual connections between two cards; stored only in the canvas, never in notes or the link index (verified: note files unchanged)
+- [x] Pan (one finger / wheel), pinch-zoom (two pointers) and ⌘/ctrl-wheel zoom, Fit; viewport remembered per canvas
+- [x] Pencil-friendly selection: Pencil on empty space draws a marquee (Shift-drag with a mouse); Shift/⌘-tap adds to the selection
+- [x] Freeform drag with 20 px snap (toggle), resize handle, arrow-key nudge (Shift = 100 px)
+- [x] Structured arrangement: grid, column, row (selection, or all cards)
+- [x] Undo/redo (⌘Z / ⇧⌘Z, toolbar); remove from canvas never deletes notes
+- [x] Hash-checked autosave; concurrent edit in another tab → conflict copy opened with a banner (verified with two tabs)
+- [x] Note rename retargets cards in every canvas; trashed notes show a placeholder card
+- [x] Canvas sidebar tab, new canvas, move canvas to Trash; inspector shows the selected note card's details
+- [x] Fixed: canvas shortcuts (⌘A, Delete, arrows) didn't work after tapping a toolbar button. Pointer capture failures no longer break gestures
+- [-] Promote a visual connection to a real relationship: moved to Milestone 6 (needs the manual-relationship format first)
+- [-] Edge labels and colours editing UI (labels from other tools are displayed and kept)
+- [-] Embedding images/PDFs on the canvas (needs the attachment design)
+- [ ] Real-iPad check: pinch and Pencil feel, Safari's own pinch-zoom/gesture conflicts, performance with many note cards
 
 ## Milestone 6: Knowledge graph
 - [ ] Automatic relationships from links, tags and embeds
 - [ ] Manual relationships stored in frontmatter
+- [ ] Promote a canvas connection to a manual relationship (explicit user action, with confirmation; from Milestone 5)
 - [ ] Graph view (layout dependency to be proposed), filters, local graph
 
 ## Milestone 7: Local storage reliability and recovery
