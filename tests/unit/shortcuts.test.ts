@@ -17,6 +17,7 @@ describe('matchShortcut', () => {
     expect(matchShortcut(k('\\', { metaKey: true }))).toBe('toggle-sidebar');
     expect(matchShortcut(k('I', { metaKey: true, shiftKey: true }))).toBe('toggle-inspector');
     expect(matchShortcut(k(',', { metaKey: true }))).toBe('open-settings');
+    expect(matchShortcut(k('J', { metaKey: true, shiftKey: true }))).toBe('ask-claude');
   });
   it('ignores plain keys, wrong shift state and alt', () => {
     expect(matchShortcut(k('n'))).toBeNull();

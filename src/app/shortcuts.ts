@@ -1,4 +1,4 @@
-export type Command = 'new-note' | 'toggle-sidebar' | 'toggle-inspector' | 'open-settings' | 'toggle-mode' | 'quick-open' | 'search';
+export type Command = 'new-note' | 'toggle-sidebar' | 'toggle-inspector' | 'open-settings' | 'toggle-mode' | 'quick-open' | 'search' | 'ask-claude';
 
 export interface KeyLike {
   key: string;
@@ -17,6 +17,7 @@ export const SHORTCUTS: { command: Command; key: string; shift?: boolean; label:
   { command: 'toggle-mode', key: 'e', label: '⌘E' },
   { command: 'quick-open', key: 'o', label: '⌘O' },
   { command: 'search', key: 'f', shift: true, label: '⇧⌘F' },
+  { command: 'ask-claude', key: 'j', shift: true, label: '⇧⌘J' },
 ];
 
 export function matchShortcut(e: KeyLike): Command | null {

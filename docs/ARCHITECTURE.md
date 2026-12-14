@@ -41,8 +41,9 @@ NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory
 
 ## Security baseline
 
-- Content-Security-Policy meta tag: scripts from same origin only; `connect-src 'self'`
-  (must be widened deliberately and only for the AI provider the user configures, Milestone 8).
+- Content-Security-Policy meta tag: scripts from same origin only; `connect-src 'self'`.
+  Milestone 8 kept it: Ask Claude hands text to the Claude app and makes no request. Widen it only if an
+  API-key target is approved later, and only for that provider.
 - The service worker caches only the app shell and build assets, never vault data.
 
 ## Markdown engine (Milestone 3, `src/notes/`)
@@ -129,3 +130,18 @@ NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory
 - **Not verified on a real iPad:** the Share sheet saving the zip to Files, the file picker importing from Files /
   iCloud Drive, behaviour in the Home Screen app compared with Safari, and real quota numbers.
 
+
+## Ask Claude hand-off (Milestone 8, `src/ai/`)
+
+- A Claude Pro plan can't be used by other apps, so ATLAS never calls Claude. It builds one message (the request,
+  fixed instructions, then each selected note as `=== Note: <path> ===`) and hands it to the Claude app through
+  the Share sheet, or the clipboard. Nothing leaves the device except what the user shares.
+- `bundle.ts` builds the message; `context.ts` lists linked notes (links, backlinks, frontmatter relationships)
+  for the user to tick; `target.ts` is the seam: `AskTarget` has one implementation (`handoffTarget`). A later
+  API-key target would implement the same interface.
+- Bringing a rewrite back: `reply.ts` takes the first ```markdown block (keeping code blocks inside the note);
+  `diff.ts` is a dependency-free line diff (LCS, bounded to ~4.2M cells; bigger changes show as one replaced
+  block); `apply.ts` applies only if the note still matches the compared version, writes the previous text into
+  the Trash first (`Vault.trashCopy`, "Name (before Claude).md") and applies nothing if that fails. Undo checks
+  the note hasn't changed since Apply.
+- Not verified on a real iPad: the Claude app as a Share sheet target, long text through the Share sheet.

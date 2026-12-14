@@ -21,6 +21,11 @@ interface Props {
   onNewNote: () => void;
   onTrash: () => void;
   onRename: () => void;
+  onAskClaude: () => void;
+  onPasteReply: () => void;
+  /** This note was sent to Claude: keep the way back in view until a reply is used or dismissed. */
+  awaitingReply: boolean;
+  onDismissAwaiting: () => void;
   onOpen: (path: string) => void;
   onCreateLink: (target: string) => void;
   onTag: (tag: string) => void;
@@ -62,6 +67,14 @@ export function NotePane(p: Props) {
             Preview
           </button>
         </div>
+        <button type="button" className="btn ask-btn" onClick={p.onAskClaude} aria-label="Ask Claude" title="Ask Claude (⇧⌘J)">
+          <Icon name="sparkle" />
+          <span className="btn-label">Ask Claude</span>
+        </button>
+        <button type="button" className="btn reply-btn" onClick={p.onPasteReply} aria-label="Paste Claude's reply" title="Paste Claude's reply">
+          <Icon name="reply" />
+          <span className="btn-label">Paste reply</span>
+        </button>
         <button type="button" className="icon-btn" onClick={p.onRename} aria-label="Rename or move note" title="Rename / move">
           <Icon name="pencil" />
         </button>
@@ -69,6 +82,18 @@ export function NotePane(p: Props) {
           <Icon name="trash" />
         </button>
       </header>
+      {p.awaitingReply && (
+        <div className="awaiting" role="status" data-testid="awaiting-reply">
+          <Icon name="sparkle" size={18} />
+          <span>Sent to Claude. When Claude replies, paste the reply here.</span>
+          <button type="button" className="btn small primary" onClick={p.onPasteReply}>
+            Paste reply
+          </button>
+          <button type="button" className="btn small" onClick={p.onDismissAwaiting}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {p.mode === 'edit' ? (
         <Editor key={`${note.path}:${p.openId}`} vault={p.vault} note={note} onSaved={p.onSaved} onConflict={p.onConflict} onSaveError={p.onSaveError} flushRef={p.flushRef} />
       ) : (

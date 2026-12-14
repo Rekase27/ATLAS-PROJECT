@@ -287,3 +287,79 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .sidebar { display: flex; flex-direction: column; }
 .sidebar > * { flex-shrink: 0; }
 .sidebar > .sidebar-footer { margin-top: auto; }
+
+/* ── Milestone 8: Ask Claude hand-off ───────────────────────────── */
+.dialog.wide { width: min(94vw, 680px); }
+.dialog.wide { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.ask-btn { min-height: 36px; padding: 0 var(--space-3); color: var(--accent); border-color: var(--accent-soft); background: var(--accent-soft); font-weight: 600; flex: none; }
+.ask-btn:hover { border-color: var(--accent); }
+@media (max-width: 700px) { .ask-btn .btn-label { display: none; } .ask-btn { width: var(--touch); padding: 0; justify-content: center; } }
+@media (pointer: coarse) { .ask-btn { min-height: var(--touch); } }
+.ask-lede { margin: calc(-1 * var(--space-2)) 0 var(--space-4); font-size: var(--text-sm); }
+.ask-section { display: grid; gap: var(--space-3); padding: var(--space-4) 0; border-top: 1px solid var(--border); }
+.ask-section h3 { margin: 0; font-size: var(--text-md); }
+.ask-notes, .ask-matches { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.ask-notes li { display: flex; align-items: center; gap: var(--space-2); padding-left: var(--space-3); border-radius: var(--radius-sm); background: var(--surface-2); min-height: var(--touch); }
+.ask-note-name { font-weight: 600; overflow-wrap: anywhere; }
+.ask-note-folder { font-size: var(--text-sm); flex: 1; overflow-wrap: anywhere; }
+.ask-notes li .icon-btn { margin-left: auto; }
+.ask-summary { margin: 0; font-size: var(--text-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ask-match { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch); padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); text-align: left; }
+.ask-match:hover { background: var(--surface-2); }
+.ask-match .muted { font-size: var(--text-sm); margin-left: auto; }
+.ask-section > .btn { justify-self: start; }
+.ask-linked { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ask-linked legend { padding: 0 var(--space-1); font-size: var(--text-sm); color: var(--muted); }
+.ask-linked .btn { justify-self: start; margin-top: var(--space-2); }
+.ask-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--touch); }
+.ask-check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.ask-starters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.starter { min-height: var(--touch); padding: 0 var(--space-4); border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); }
+.starter:hover { background: var(--surface-2); }
+.starter[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.field textarea {
+  font: inherit; font-size: 16px; min-height: 88px; padding: var(--space-2) var(--space-3); resize: vertical;
+  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--fg); line-height: 1.5;
+}
+.ask-preview { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.ask-preview summary { min-height: var(--touch); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.ask-preview pre { max-height: 30vh; overflow: auto; margin: var(--space-2) 0 0; padding: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm); background: var(--surface-2); border-radius: var(--radius-sm); }
+.ask-warning { margin: var(--space-3) 0 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn-fg); }
+.ask-hint { margin: var(--space-3) 0 0; font-size: var(--text-sm); }
+.dialog.wide .dialog-actions { flex-wrap: wrap; }
+.reply-source { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); font-size: var(--text-sm); color: var(--muted); }
+.reply-notice { margin: var(--space-3) 0 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn-fg); }
+.diff-legend { float: right; font-weight: 400; font-size: var(--text-sm); display: inline-flex; gap: var(--space-3); }
+.diff { max-height: 40vh; overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; background: var(--bg); }
+.diff-line { display: flex; gap: var(--space-2); padding: 1px var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-mark { flex: none; width: 1ch; font-weight: 700; user-select: none; }
+.diff-line.removed { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.diff-line.removed .diff-mark, .diff-key.removed { color: var(--danger); }
+.diff-line.removed .diff-text { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.diff-line.added { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.diff-line.added .diff-mark, .diff-key.added { color: var(--ok); }
+.diff-line.equal { color: var(--muted); }
+.diff-skip { padding: var(--space-1) var(--space-3); color: var(--muted); font-family: var(--font-ui); font-style: italic; background: var(--surface-2); }
+.toast-action { display: flex; align-items: center; gap: var(--space-4); padding-right: var(--space-2); }
+.toast-btn { min-height: var(--touch); padding: 0 var(--space-3); border: none; border-radius: var(--radius-sm); background: transparent; color: var(--bg); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+/* The note header gained the Ask Claude button: let the controls wrap below a long title instead of crushing it. */
+.note-header { flex-wrap: wrap; row-gap: var(--space-2); }
+.note-header h1 { flex: 1 1 100%; min-width: 0; }
+.ask-preview summary { list-style: none; gap: var(--space-2); }
+.ask-preview summary::-webkit-details-marker { display: none; }
+.ask-preview summary::before { content: ''; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform 150ms ease-out; margin-right: var(--space-1); }
+.ask-preview[open] summary::before { transform: rotate(45deg); }
+/* Fix round: contrast, sticky actions, the way back, summaries */
+:root { --accent-strong: #1f56b8; }
+@media (prefers-color-scheme: dark) { :root { --accent-strong: var(--accent); } }
+.ask-btn, .starter[aria-pressed='true'] { color: var(--accent-strong); }
+.reply-btn { min-height: 36px; padding: 0 var(--space-3); flex: none; }
+@media (max-width: 700px) { .reply-btn .btn-label { display: none; } .reply-btn { width: var(--touch); padding: 0; justify-content: center; } }
+@media (pointer: coarse) { .reply-btn { min-height: var(--touch); } }
+.dialog.wide .dialog-actions { position: sticky; bottom: calc(-1 * var(--space-6)); margin: var(--space-4) calc(-1 * var(--space-6)) calc(-1 * var(--space-6)); padding: var(--space-3) var(--space-6) var(--space-6); background: var(--surface); border-top: 1px solid var(--border); }
+@media (max-height: 800px) { .diff { max-height: 30vh; } .ask-preview pre { max-height: 22vh; } }
+.diff-summary { margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.awaiting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--fg); }
+.awaiting > span { flex: 1 1 14rem; }
+.awaiting > svg { color: var(--accent-strong); flex: none; }
+.awaiting .btn.small { margin-left: 0; }

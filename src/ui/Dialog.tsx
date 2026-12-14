@@ -5,10 +5,12 @@ interface DialogProps {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
+  /** Wider sheet for content that needs room, e.g. the Ask Claude panel and the comparison. */
+  wide?: boolean;
 }
 
 /** Native <dialog> (focus trapping, Escape to close, accessible modal semantics). */
-export function Dialog({ title, open, onClose, children }: DialogProps) {
+export function Dialog({ title, open, onClose, children, wide }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const openRef = useRef(open);
   openRef.current = open;
@@ -23,7 +25,7 @@ export function Dialog({ title, open, onClose, children }: DialogProps) {
     // from one dialog to the next). Only report closes the user initiated while it was meant to be open.
     <dialog
       ref={ref}
-      className="dialog"
+      className={wide ? 'dialog wide' : 'dialog'}
       aria-label={title}
       onClose={() => {
         if (openRef.current) onClose();

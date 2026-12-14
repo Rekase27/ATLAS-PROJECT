@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { applyReply, BeforeCopyError, saveAsNew, undoApply } from './ai/apply';
+import { handoffTarget } from './ai/target';
+import { ReplyDialog } from './ui/ReplyDialog';
+import { AskClaudePanel } from './ui/AskClaudePanel';
 import { matchShortcut, shortcutLabel, type Command } from './app/shortcuts';
 import { useMediaQuery } from './app/useMediaQuery';
 import { useVault } from './app/useVault';
@@ -51,7 +55,7 @@ function loadPrefs(): Prefs {
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | null;
+type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | null;
 type SidebarTab = 'files' | 'search' | 'tags' | 'canvas' | 'graph';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -180,6 +184,7 @@ export function App() {
       if (!vault) return;
       if (!(await ensureSaved())) return;
       setSelected(path);
+      setUndo(null);
       setNoteError(null);
       if (compact) setOverlay(null);
       try {
@@ -217,6 +222,14 @@ export function App() {
     [compact],
   );
 
+  const [askInitial, setAskInitial] = useState<string[]>([]);
+  /** Opens Ask Claude with only the open note selected (none when no note is showing). Saves the note first. */
+  const openAsk = useCallback(async () => {
+    if (!(await ensureSaved())) return;
+    setAskInitial(mainView === 'note' && note ? [note.path] : []);
+    setDialog('ask-claude');
+  }, [ensureSaved, mainView, note]);
+
   const run = useCallback(
     (cmd: Command) => {
       if (cmd === 'new-note') {
@@ -230,9 +243,9 @@ export function App() {
       else if (cmd === 'search') {
         showSidebarTab('search');
         setSearchFocus((n) => n + 1);
-      }
+      } else if (cmd === 'ask-claude') void openAsk();
     },
-    [toggle, setMode, prefs.mode, showSidebarTab],
+    [toggle, setMode, prefs.mode, showSidebarTab, openAsk],
   );
 
   useEffect(() => {
@@ -419,6 +432,102 @@ export function App() {
     },
     [index],
   );
+
+  // ── Ask Claude: bringing a reply back ──────────────────────────
+  const [reply, setReply] = useState<{ base: NoteSnapshot; notice: string | null; error: string | null; busy: boolean } | null>(null);
+  const [undo, setUndo] = useState<{ path: string; before: string; hash: string } | null>(null);
+  // Undo stays until dismissed, the note is edited, or another note is opened (no timer: WCAG 2.2.1).
+  const [awaitingReply, setAwaitingReply] = useState<string | null>(null);
+
+  const openReply = async () => {
+    if (!vault || !note) return;
+    if (!(await ensureSaved())) return;
+    try {
+      setReply({ base: await vault.read(note.path), notice: null, error: null, busy: false });
+      setDialog('reply');
+    } catch (e) {
+      setToast(`Could not read “${noteTitle(note.path)}”: ${errMsg(e)}`);
+    }
+  };
+
+  /** Shows new text in the open editor after it was written outside the editor. */
+  const showWritten = (path: string, content: string, hash: string) => {
+    onSaved(path, content, hash);
+    setOpenId((n) => n + 1);
+  };
+
+  const applyFromReply = async (content: string) => {
+    if (!vault || !reply || reply.busy) return;
+    const { base } = reply;
+    setReply({ ...reply, busy: true, error: null });
+    try {
+      const r = await applyReply(vault, base.path, content, base.hash);
+      if (r.status === 'stale') {
+        setReply({ base: r.current, notice: "This note changed — here's the updated comparison", error: null, busy: false });
+        return;
+      }
+      setDialog(null);
+      setReply(null);
+      if (r.status === 'unchanged') return setToast('No changes to apply');
+      if (r.status === 'conflict') {
+        setBanner(
+          `“${noteTitle(base.path)}” was changed somewhere else while applying Claude's version. The original was kept, and Claude's version was saved as “${noteTitle(r.conflictPath)}”.`,
+        );
+        await reload();
+        await rebuildIndex();
+        return;
+      }
+      showWritten(base.path, content, r.hash);
+      setAwaitingReply((a) => (a === base.path ? null : a));
+      await refreshTrash();
+      setToast(null);
+      setUndo({ path: base.path, before: r.before, hash: r.hash });
+    } catch (e) {
+      await refreshTrash();
+      setReply({
+        base,
+        notice: null,
+        error:
+          e instanceof BeforeCopyError
+            ? "Couldn't keep a copy of the current note, so nothing was changed. Empty the Trash to free space, then try again."
+            : `Couldn't save Claude's version: ${errMsg(e)}. The previous version is in the Trash.`,
+        busy: false,
+      });
+    }
+  };
+
+  const undoFromReply = async () => {
+    if (!vault || !undo) return;
+    const u = undo;
+    setUndo(null);
+    if (!(await ensureSaved())) return;
+    try {
+      const r = await undoApply(vault, u.path, u.before, u.hash);
+      if (r.status === 'changed') return setToast('This note changed after applying — the previous version is still in the Trash');
+      if (note?.path === u.path) showWritten(u.path, u.before, r.hash);
+      else onSaved(u.path, u.before, r.hash);
+      setToast('Undone');
+    } catch (e) {
+      setToast(`Could not undo: ${errMsg(e)} — the previous version is still in the Trash`);
+    }
+  };
+
+  const saveReplyAsNew = async (content: string) => {
+    if (!vault || !reply || reply.busy) return;
+    setReply({ ...reply, busy: true, error: null });
+    try {
+      const path = await saveAsNew(vault, reply.base.path, content);
+      setAwaitingReply((a) => (a === reply.base.path ? null : a));
+      recordChange(Date.now());
+      setDialog(null);
+      setReply(null);
+      await reload();
+      await rebuildIndex();
+      setToast(`Saved as “${noteTitle(path)}”`);
+    } catch (e) {
+      setReply({ ...reply, busy: false, error: `Could not save the new note: ${errMsg(e)}` });
+    }
+  };
 
   const onConflict = useCallback(
     async (path: string, conflictPath: string) => {
@@ -778,6 +887,10 @@ export function App() {
               setDialogError(null);
               setDialog('rename');
             }}
+            onAskClaude={() => void openAsk()}
+            onPasteReply={() => void openReply()}
+            awaitingReply={awaitingReply === note?.path}
+            onDismissAwaiting={() => setAwaitingReply(null)}
             onOpen={openNote}
             onCreateLink={(t) => {
               setLinkTarget(t);
@@ -788,7 +901,10 @@ export function App() {
               setSelectedTag(t);
               showSidebarTab('tags');
             }}
-            onSaved={onSaved}
+            onSaved={(path, content, hash) => {
+              onSaved(path, content, hash);
+              setUndo((u) => (u && u.path === path ? null : u)); // edited after Apply: Undo would refuse anyway
+            }}
             onConflict={onConflict}
             onSaveError={onSaveError}
           />
@@ -927,6 +1043,29 @@ export function App() {
         }}
         backup={{ lastExport: backupState.lastExport, busy: backupBusy, onExport: () => void exportVault(), onImportFile: (f) => void startImport(f) }}
       />
+      <AskClaudePanel
+        open={dialog === 'ask-claude'}
+        initial={askInitial}
+        index={index}
+        vault={state.vault}
+        target={handoffTarget}
+        onClose={() => setDialog(null)}
+        onToast={setToast}
+        onSent={(paths) => setAwaitingReply(note && paths.includes(note.path) ? note.path : null)}
+      />
+      <ReplyDialog
+        open={dialog === 'reply'}
+        base={reply?.base ?? null}
+        notice={reply?.notice ?? null}
+        error={reply?.error ?? null}
+        busy={reply?.busy ?? false}
+        onApply={(c) => void applyFromReply(c)}
+        onSaveAsNew={(c) => void saveReplyAsNew(c)}
+        onClose={() => {
+          setDialog(null);
+          setReply(null);
+        }}
+      />
       <TrashDialog
         open={dialog === 'trash-browser'}
         vault={state.vault}
@@ -960,10 +1099,22 @@ export function App() {
           }}
         />
       )}
-      {toast && (
-        <div className="toast" role="status" data-testid="toast">
-          {toast}
+      {undo ? (
+        <div className="toast toast-action" role="status" data-testid="undo-toast">
+          <span>Applied — the previous version is in the Trash</span>
+          <button type="button" className="toast-btn" onClick={() => void undoFromReply()}>
+            Undo
+          </button>
+          <button type="button" className="toast-btn" aria-label="Dismiss" onClick={() => setUndo(null)}>
+            ✕
+          </button>
         </div>
+      ) : (
+        toast && (
+          <div className="toast" role="status" data-testid="toast">
+            {toast}
+          </div>
+        )
       )}
     </div>
   );

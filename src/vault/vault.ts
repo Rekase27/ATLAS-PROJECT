@@ -138,6 +138,24 @@ export class Vault {
     return dest;
   }
 
+  /**
+   * Writes a copy of a note's text straight into the Trash as "<name> (<label>).md", keeping its folder, so it can
+   * be restored from the Trash browser beside the note. Never touches the note itself. Returns the trash path.
+   */
+  async trashCopy(path: string, content: string, label: string): Promise<string> {
+    const p = assertNotePath(path);
+    return withLock('.trash', async () => {
+      const { dir, name } = splitPath(p);
+      const ext = extname(p);
+      const base = ext ? name.slice(0, -ext.length) : name;
+      const stamp = timestamp(this.now()).replace(' ', '_');
+      let dest = joinPath(TRASH_DIR, stamp, ...dir, `${base} (${label})${ext}`);
+      if (await this.storage.exists(dest)) dest = await this.availablePath(dest, 'dup');
+      await this.createFile(dest, content);
+      return dest;
+    });
+  }
+
   /** Renames a note without overwriting an existing one. */
   async rename(from: string, to: string): Promise<void> {
     const src = assertNotePath(from);

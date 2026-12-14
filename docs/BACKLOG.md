@@ -123,9 +123,10 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [-] Partial exports, encrypted zips, attachments, automatic trash expiry (non-goals for now)
 
 ## Milestone 8: AI knowledge assistant
-- [ ] Provider configuration (user-supplied key; no paid service without approval)
-- [ ] Explicit per-request context selection; never the whole vault by default
-- [ ] AI edits proposed as diffs; user approval required before modifying notes
+- [x] Provider: hand-off to the user's own Claude app (Share sheet or Copy) — no key, no network, no paid service. An API-key target stays possible later behind the `AskTarget` seam (needs approval: paid, and a wider CSP)
+- [x] Explicit per-request context selection: starts with the open note only; add by search or from linked notes (unticked); never the whole vault; exact message shown before sending
+- [x] AI edits as diffs: paste Claude's reply, see a −/+ comparison, Apply or Save as new note; the previous version goes to the Trash first ("(before Claude)"); Undo for 10 s; refuses if the note changed
+- [ ] Real-iPad check: Claude app appears in the Share sheet; long text through the Share sheet; pasting a long reply
 
 ## Milestone 9: iPad and PWA experience
 - [ ] Install prompt guidance, splash, orientation/multitasking, Pencil and keyboard

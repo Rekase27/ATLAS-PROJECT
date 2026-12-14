@@ -18,6 +18,7 @@ const SHORTCUT_NAMES = {
   'toggle-mode': 'Switch Edit / Preview',
   'quick-open': 'Open note by name',
   search: 'Search all notes',
+  'ask-claude': 'Ask Claude about notes',
 } as const;
 
 export interface BackupProps {
