@@ -1,4 +1,9 @@
-import { test } from 'vitest';
+import { expect, test } from 'vitest';
+import { MemoryStorage } from '../../src/storage/memory';
+import { Vault } from '../../src/vault/vault';
+import { buildExport } from '../../src/backup/export';
+import { applyImport, planImport } from '../../src/backup/import';
+import { checkVault } from '../../src/vault/check';
 import { buildGraph, DEFAULT_FILTER, localGraph } from '../../src/graph/model';
 import { NoteIndex } from '../../src/notes/noteIndex';
 
@@ -38,4 +43,26 @@ test.skipIf(!process.env.ATLAS_PERF)('index performance with 2000 notes (~2 KB e
   const local = performance.now() - t;
   console.log(JSON.stringify({ graphMs: Math.round(graph), graphNodes: g.nodes.length, graphEdges: g.edges.length, localMs: +local.toFixed(1) }));
   console.log(JSON.stringify({ notes: 2000, MB: +(bytes / 1e6).toFixed(1), buildMs: Math.round(build), queryMs: +query.toFixed(1), mentionsMs: Math.round(mentions), backlinksMs: +back.toFixed(1), updateMs: +update.toFixed(1) }));
+});
+
+test.skipIf(!process.env.ATLAS_PERF)('backup performance with 2000 notes: export, plan, import, check', async () => {
+  const src = new Vault(new MemoryStorage());
+  for (let i = 0; i < 2000; i++)
+    await src.create(`Folder ${i % 20}/Note ${i}.md`, `# Note ${i}\n\n${para(i, 300)}\n\nSee [[Note ${(i + 1) % 2000}]]\n`);
+  let t = performance.now();
+  const { bytes } = await buildExport(src, new Date(), 'perf');
+  const exportMs = performance.now() - t;
+  const dst = new Vault(new MemoryStorage());
+  t = performance.now();
+  const plan = await planImport(dst, bytes, new Date());
+  const planMs = performance.now() - t;
+  t = performance.now();
+  const r = await applyImport(dst, plan);
+  const applyMs = performance.now() - t;
+  t = performance.now();
+  await checkVault(src);
+  const checkMs = performance.now() - t;
+  console.log(JSON.stringify({ zipMB: +(bytes.length / 1e6).toFixed(2), exportMs: Math.round(exportMs), planMs: Math.round(planMs), applyMs: Math.round(applyMs), checkMs: Math.round(checkMs) }));
+  expect(r.written).toHaveLength(2000);
+  for (const ms of [exportMs, planMs, applyMs, checkMs]) expect(ms).toBeLessThan(5000);
 });

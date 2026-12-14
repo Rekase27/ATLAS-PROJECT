@@ -98,3 +98,34 @@ NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory
   reserved names (`tags`, `aliases`), duplicates, scalar values and unreadable frontmatter. The dialog previews
   the exact line; the save uses the hash of the version that was previewed, so a concurrent change produces a
   conflict copy.
+
+## Storage reliability (Milestone 7, `src/backup/`, `src/vault/trash.ts`, `src/vault/check.ts`, `src/storage/quota.ts`)
+
+- **Export** (`export.ts`): every `.md` outside reserved folders plus `.atlas/canvas/*.canvas`, at their vault paths,
+  and a manifest `.atlas/export.json` (`format: "atlas-export"`, `version: 1`, `exportedAt`, `app`, and per file
+  `path`, `size`, `sha256`). The trash is not exported. After zipping (`fflate`, DEFLATE level 6) the zip is
+  unpacked again and every hash compared; on a mismatch no file is offered. `deliver.ts` uses the Share sheet when
+  `navigator.canShare({ files })` allows it, otherwise a download.
+- **Import** (`import.ts`, merge only): `planImport` reads the zip and writes nothing; `applyImport` only creates.
+  New files are added, identical ones (same SHA-256 after UTF-8 decoding with BOM stripping) skipped, and differing
+  ones written beside the original as `Name (imported YYYY-MM-DD).md`. Paths are matched case-insensitively and
+  NFC-normalised; one shared top-level folder is dropped (never `.atlas`/`.trash`); `__MACOSX/` and dot-files are
+  ignored. Paths with `\`, a leading `/`, `..` or forbidden characters are refused, as is anything other than notes
+  and `.atlas/canvas/*.canvas`. Limits: zip 200 MB, unpacked 500 MB, 20 MB per file, checked from the headers before
+  inflating and again afterwards. A write failure stops the import and reports what was added.
+- **Trash** (`Vault.listTrash`, `restoreFromTrash`, `deleteFromTrash`, `emptyTrash`): items live at
+  `.trash/YYYY-MM-DD_HHMMSS/<original path>` (`parseTrashPath`). Restore never overwrites (`(restored)` copy).
+  Permanent deletion only accepts paths inside `.trash/` and removes now-empty folders with the adapter primitive
+  `removeEmptyDir`, which refuses a folder that still has content.
+- **Vault check** (`check.ts`): reads every file and reports problems; it has no write path (a unit test counts
+  writes). The index rebuild in Settings is unchanged.
+- **Storage** (`quota.ts`, `useStorageMonitor`): `navigator.storage.estimate()` at launch, after import/restore and at
+  most every 10 minutes; notice at ≥ 80%, urgent at ≥ 95%. A failed save (e.g. `QuotaExceededError`) keeps the
+  editor text, shows a banner, and retries on the `atlas:storage-ok` event the monitor fires when there is room.
+- **Backup reminder** (`reminder.ts`): localStorage `atlas.backup.lastExport` / `lastChange` / `dismissedUntil`
+  (device-level; cleared with the vault if Safari evicts site data).
+- **Dependency:** `fflate` 0.8 (MIT, no dependencies). The whole milestone adds about 38 KB minified
+  (14 KB gzip) to the app bundle.
+- **Not verified on a real iPad:** the Share sheet saving the zip to Files, the file picker importing from Files /
+  iCloud Drive, behaviour in the Home Screen app compared with Safari, and real quota numbers.
+

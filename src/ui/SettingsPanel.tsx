@@ -3,18 +3,12 @@ import { getPlatformReport, requestPersistence, type PlatformReport } from '../p
 import { runStorageSelfCheck } from '../selfcheck';
 import { Dialog } from './Dialog';
 import { SHORTCUTS } from '../app/shortcuts';
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let v = n / 1024;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toFixed(1)} ${units[i]}`;
-}
+import { formatBytes } from './format';
+import { BackupSection } from './BackupSection';
+import { VaultCheckSection } from './VaultCheckSection';
+import type { CheckFinding } from '../vault/check';
+import type { Vault } from '../vault/vault';
+import type { ExportInfo } from '../backup/reminder';
 
 const SHORTCUT_NAMES = {
   'new-note': 'New note',
@@ -26,7 +20,38 @@ const SHORTCUT_NAMES = {
   search: 'Search all notes',
 } as const;
 
-export function SettingsPanel({ open, onClose, onRebuildIndex }: { open: boolean; onClose: () => void; onRebuildIndex: () => Promise<number> }) {
+export interface BackupProps {
+  lastExport: ExportInfo | null;
+  busy: string | null;
+  onExport: () => void;
+  onImportFile: (file: File) => void;
+}
+
+export function SettingsPanel({
+  open,
+  onClose,
+  onRebuildIndex,
+  backup,
+  onOpenTrash,
+  vault,
+  onOpenFinding,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onRebuildIndex: () => Promise<number>;
+  backup: BackupProps;
+  onOpenTrash: () => void;
+  vault: Vault;
+  onOpenFinding: (f: CheckFinding) => void;
+}) {
+  const [trashBytes, setTrashBytes] = useState<number | null>(null);
+  useEffect(() => {
+    if (open)
+      vault.listTrash().then(
+        (items) => setTrashBytes(items.reduce((n, i) => n + i.size, 0)),
+        () => setTrashBytes(null),
+      );
+  }, [open, vault]);
   const [rebuilt, setRebuilt] = useState<string | null>(null);
   const [report, setReport] = useState<PlatformReport | null>(null);
   const [check, setCheck] = useState<{ ok: boolean; steps: string[] } | null>(null);
@@ -38,6 +63,7 @@ export function SettingsPanel({ open, onClose, onRebuildIndex }: { open: boolean
 
   return (
     <Dialog title="Settings" open={open} onClose={onClose}>
+      <BackupSection {...backup} showRisk={report !== null && report.persisted === false && !report.standalone} />
       <section aria-labelledby="env-heading" className="settings-section">
         <h3 id="env-heading">Storage on this device</h3>
         {report ? (
@@ -63,7 +89,18 @@ export function SettingsPanel({ open, onClose, onRebuildIndex }: { open: boolean
             <dt>Launched from Home Screen</dt>
             <dd>{report.standalone ? 'Yes' : 'No'}</dd>
             <dt>Storage used</dt>
-            <dd>{report.quota ? `${formatBytes(report.quota.usage)} of ${formatBytes(report.quota.quota)}` : 'Unknown'}</dd>
+            <dd data-testid="storage-used">
+              {report.quota && report.quota.quota > 0
+                ? `About ${formatBytes(report.quota.usage)} of ${formatBytes(report.quota.quota)} (${Math.round((report.quota.usage / report.quota.quota) * 100)}%)`
+                : 'Unknown'}
+            </dd>
+            <dt>Trash</dt>
+            <dd>
+              {trashBytes !== null && <span className="muted">{formatBytes(trashBytes)}</span>}
+              <button type="button" className="btn small" onClick={onOpenTrash}>
+                Open Trash
+              </button>
+            </dd>
             <dt>Cross-tab write locks</dt>
             <dd>{report.webLocks ? 'Available' : 'Unavailable'}</dd>
           </dl>
@@ -112,6 +149,7 @@ export function SettingsPanel({ open, onClose, onRebuildIndex }: { open: boolean
           Rebuild index
         </button>
         {rebuilt && <p data-testid="rebuild-result">{rebuilt}</p>}
+        <VaultCheckSection vault={vault} onOpen={onOpenFinding} />
       </section>
       <section aria-labelledby="keys-heading" className="settings-section">
         <h3 id="keys-heading">Keyboard shortcuts</h3>
@@ -125,7 +163,7 @@ export function SettingsPanel({ open, onClose, onRebuildIndex }: { open: boolean
         </dl>
       </section>
       <div className="dialog-actions">
-        <button type="button" className="btn primary" onClick={onClose}>
+        <button autoFocus type="button" className="btn primary" onClick={onClose}>
           Done
         </button>
       </div>

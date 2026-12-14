@@ -58,4 +58,10 @@ export class MemoryStorage implements StorageAdapter {
     this.files.set(dst, f);
     this.files.delete(src);
   }
+
+  /** Directories are implicit here: removing one succeeds whenever no file lies beneath it. */
+  async removeEmptyDir(path: string): Promise<void> {
+    const prefix = normalizePath(path) + '/';
+    for (const p of this.files.keys()) if (p.startsWith(prefix)) throw new Error(`Directory not empty: ${path}`);
+  }
 }

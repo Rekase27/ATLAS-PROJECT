@@ -22,8 +22,19 @@ import { CanvasView } from './ui/canvas/CanvasView';
 import { GraphView } from './ui/graph/GraphView';
 import { PromoteDialog } from './ui/graph/PromoteDialog';
 import { addRelation } from './graph/promote';
+import { ExportVerificationError, buildExport } from './backup/export';
+import { ShareNeedsTapError, deliverFile } from './backup/deliver';
+import { applyImport, planImport, type ImportPlan } from './backup/import';
+import { LIMITS } from './backup/zip';
+import { dismissReminder, readBackupState, recordChange, recordExport, reminderDays } from './backup/reminder';
+import { ImportDialog } from './ui/ImportDialog';
+import { SidebarFooter } from './ui/SidebarFooter';
+import { TrashDialog } from './ui/TrashDialog';
+import { plural } from './ui/format';
+import { useStorageMonitor } from './app/useStorageMonitor';
+import { isQuotaError } from './storage/quota';
 import { noteTitle, toNotePath } from './vault/tree';
-import { CANVAS_DIR, CANVAS_EXT, type NoteSnapshot } from './vault/vault';
+import { CANVAS_DIR, CANVAS_EXT, type NoteSnapshot, type Vault } from './vault/vault';
 
 const PREFS_KEY = 'atlas.ui.v1';
 interface Prefs {
@@ -40,7 +51,7 @@ function loadPrefs(): Prefs {
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | null;
+type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | null;
 type SidebarTab = 'files' | 'search' | 'tags' | 'canvas' | 'graph';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -74,7 +85,15 @@ export function App() {
   const [canvasNote, setCanvasNote] = useState<string | null>(null);
   const [renamePlan, setRenamePlan] = useState<RenamePlan | null>(null);
   const [linkTarget, setLinkTarget] = useState('');
-  const flushRef = useRef<(() => Promise<void>) | null>(null);
+  const flushRef = useRef<(() => Promise<boolean>) | null>(null);
+  const [backupTick, setBackupTick] = useState(0);
+  const [backupBusy, setBackupBusy] = useState<string | null>(null);
+  const [importing, setImporting] = useState<{ fileName: string; plan: ImportPlan; progress: { done: number; total: number } | null } | null>(null);
+  const [trashCount, setTrashCount] = useState(0);
+  const [saveFailure, setSaveFailure] = useState<{ path: string; message: string; content: string } | null>(null);
+  const saveFailureRef = useRef(saveFailure);
+  saveFailureRef.current = saveFailure;
+  const storageMon = useStorageMonitor();
 
   const vault = state.status === 'ready' ? state.vault : null;
 
@@ -100,6 +119,25 @@ export function App() {
     void rebuildIndex();
   }, [rebuildIndex]);
 
+  const refreshTrash = useCallback(async () => {
+    if (!vault) return;
+    try {
+      setTrashCount((await vault.listTrash()).length);
+    } catch (e) {
+      console.warn('Could not read the Trash', e);
+    }
+  }, [vault]);
+  useEffect(() => {
+    void refreshTrash();
+  }, [refreshTrash]);
+
+  /** Saves the open editor. If the save fails (e.g. storage full) the caller must not leave it: its text would be lost. */
+  const ensureSaved = useCallback(async () => {
+    const ok = (await flushRef.current?.()) ?? true;
+    if (!ok) setToast("This note hasn't saved yet — empty the Trash to free space, then try again.");
+    return ok;
+  }, []);
+
   const refreshCanvases = useCallback(async () => {
     if (vault) setCanvases((await vault.listCanvases()).sort());
   }, [vault]);
@@ -110,7 +148,7 @@ export function App() {
   const openCanvas = useCallback(
     async (path: string) => {
       if (!vault) return;
-      await flushRef.current?.();
+      if (!(await ensureSaved())) return;
       if (compact) setOverlay(null);
       try {
         setCanvas(await vault.readCanvas(path));
@@ -121,18 +159,18 @@ export function App() {
         setToast(`Could not open canvas: ${errMsg(e)}`);
       }
     },
-    [vault, compact],
+    [vault, compact, ensureSaved],
   );
 
   const openGraph = useCallback(
     async (local: boolean) => {
-      await flushRef.current?.();
+      if (!(await ensureSaved())) return;
       if (compact) setOverlay(null);
       setCanvasNote(null);
       setGraphOpen((g) => ({ id: g.id + 1, local }));
       setMainView('graph');
     },
-    [compact],
+    [compact, ensureSaved],
   );
 
   const bumpIndex = () => setIndexVersion((v) => v + 1);
@@ -140,7 +178,7 @@ export function App() {
   const openNote = useCallback(
     async (path: string) => {
       if (!vault) return;
-      await flushRef.current?.();
+      if (!(await ensureSaved())) return;
       setSelected(path);
       setNoteError(null);
       if (compact) setOverlay(null);
@@ -154,7 +192,7 @@ export function App() {
         setNoteError(errMsg(e));
       }
     },
-    [vault, compact],
+    [vault, compact, ensureSaved],
   );
 
   const toggle = useCallback(
@@ -166,9 +204,9 @@ export function App() {
   );
 
   const setMode = useCallback(async (mode: ViewMode) => {
-    await flushRef.current?.();
+    if (!(await ensureSaved())) return;
     setPrefs((p) => ({ ...p, mode }));
-  }, []);
+  }, [ensureSaved]);
 
   const showSidebarTab = useCallback(
     (tab: SidebarTab) => {
@@ -234,12 +272,13 @@ export function App() {
   const trashNote = async () => {
     if (!vault || !note) return;
     try {
-      await flushRef.current?.();
+      if (!(await ensureSaved())) return;
       await vault.trash(note.path);
       index?.remove(note.path);
       bumpIndex();
       setRecents((r) => r.filter((p) => p !== note.path));
       setToast(`Moved “${noteTitle(note.path)}” to Trash`);
+      void refreshTrash();
       setNote(null);
       setSelected(null);
       await reload();
@@ -255,7 +294,7 @@ export function App() {
       const to = normalizePath(toNotePath(value));
       if (to === note.path) return setDialog(null);
       if (await vault.storage.exists(to)) return setDialogError('A note with that name already exists.');
-      await flushRef.current?.();
+      if (!(await ensureSaved())) return;
       const plan = planRename(index, note.path, to);
       setRenamePlan(plan);
       if (plan.affected.length) setDialog('rename-confirm');
@@ -308,9 +347,10 @@ export function App() {
   const trashCanvas = async () => {
     if (!vault || !canvas) return;
     try {
-      await flushRef.current?.();
+      if (!(await ensureSaved())) return;
       await vault.trashCanvas(canvas.path);
       setToast(`Moved canvas “${canvasName(canvas.path)}” to Trash`);
+      void refreshTrash();
       setCanvas(null);
       setMainView('note');
       await refreshCanvases();
@@ -323,7 +363,7 @@ export function App() {
   const startPromote = async (from: string, to: string) => {
     if (!vault || !index) return;
     try {
-      await flushRef.current?.();
+      if (!(await ensureSaved())) return;
       const snapshot = await vault.read(from); // the preview and the save both use this exact version
       setPromote({ from, to, snapshot, linkText: index.resolver.linkTextFor(to) });
       setDialog('promote');
@@ -371,6 +411,8 @@ export function App() {
 
   const onSaved = useCallback(
     (path: string, content: string, hash: string) => {
+      recordChange(Date.now());
+      setSaveFailure((f) => (f && f.path === path ? null : f));
       index?.update(path, content, hash);
       bumpIndex();
       setNote((n) => (n && n.path === path ? { path, content, hash } : n));
@@ -390,6 +432,134 @@ export function App() {
     [reload, rebuildIndex, openNote],
   );
 
+  const onSaveError = useCallback((path: string, e: unknown, content: string) => {
+    setSaveFailure({
+      path,
+      content,
+      message: isQuotaError(e)
+        ? "Couldn't save — storage is full. Your text is still here. Empty the Trash to free space, and it will save again."
+        : `Couldn't save “${noteTitle(path)}”: ${errMsg(e)}. Your text is still here.`,
+    });
+  }, []);
+
+  // ── Backup: export / import ──────────────────────────────────────
+
+  type ReadyExport = { bytes: Uint8Array; fileName: string; files: number; note: string };
+  const [pendingExport, setPendingExport] = useState<ReadyExport | null>(null);
+  const deliverExport = useCallback(async (x: ReadyExport) => {
+    const outcome = await deliverFile(x.bytes, x.fileName);
+    if (outcome !== 'cancelled') {
+      recordExport({ at: Date.now(), files: x.files, bytes: x.bytes.length });
+      setBackupTick((n) => n + 1);
+      setToast(`Exported ${plural(x.files, 'file')}${x.note}`);
+    }
+  }, []);
+  const savePendingExport = async () => {
+    if (!pendingExport) return;
+    try {
+      await deliverExport(pendingExport);
+      setPendingExport(null);
+    } catch (e) {
+      if (!(e instanceof ShareNeedsTapError)) {
+        setPendingExport(null);
+        setBanner(`Export failed: ${errMsg(e)}`);
+      }
+    }
+  };
+
+  const runExport = async (vault: Vault) => {
+    const saved = (await flushRef.current?.()) ?? true;
+    // Text that could not be saved goes into the export as its own file, so the backup never misses it.
+    const failure = saved ? null : saveFailureRef.current;
+    const unsavedPath = failure ? failure.path.replace(/(\.[^./]+)$/, ' (unsaved)$1') : null;
+    setBackupBusy('Preparing export…');
+    setPendingExport(null);
+    try {
+      const { bytes, fileName, manifest } = await buildExport(vault, new Date(), __APP_VERSION__, failure && unsavedPath ? { [unsavedPath]: failure.content } : {});
+      const ready = { bytes, fileName, files: manifest.files.length, note: unsavedPath ? `, including the unsaved text as ${unsavedPath}` : '' };
+      try {
+        await deliverExport(ready);
+      } catch (e) {
+        // Building the zip took long enough that Safari no longer counts the tap: keep the verified zip for a fresh tap.
+        if (e instanceof ShareNeedsTapError) setPendingExport(ready);
+        else throw e;
+      }
+    } catch (e) {
+      setBanner(
+        e instanceof ExportVerificationError
+          ? `Export failed: ${e.path} did not match after zipping. No file was saved.`
+          : `Export failed: ${errMsg(e)}`,
+      );
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const exportRunning = useRef(false);
+  const exportVault = useCallback(async () => {
+    if (!vault || exportRunning.current) return; // a second tap must not start a second export
+    exportRunning.current = true;
+    try {
+      await runExport(vault);
+    } finally {
+      exportRunning.current = false;
+    }
+  }, [vault, runExport]);
+
+
+  const startImport = useCallback(
+    async (file: File) => {
+      if (!vault) return;
+      await flushRef.current?.();
+      setBackupBusy(`Reading ${file.name}…`);
+      try {
+        if (file.size > LIMITS.zipBytes) throw new Error('This zip is larger than 200 MB, which is more than ATLAS can import at once.');
+        const plan = await planImport(vault, new Uint8Array(await file.arrayBuffer()), new Date());
+        setImporting({ fileName: file.name, plan, progress: null });
+        setDialog('import');
+      } catch (e) {
+        setDialog(null);
+        setBanner(`Couldn't import ${file.name}: ${errMsg(e)}`);
+      } finally {
+        setBackupBusy(null);
+      }
+    },
+    [vault],
+  );
+
+  const importRunning = useRef(false);
+  const finishImport = useCallback(async () => {
+    if (!vault || !importing || importRunning.current) return; // a second tap must not import everything again
+    importRunning.current = true;
+    setImporting((i) => (i ? { ...i, progress: { done: 0, total: i.plan.entries.filter((e) => e.status !== 'identical').length } } : i));
+    let r: Awaited<ReturnType<typeof applyImport>>;
+    try {
+      r = await applyImport(vault, importing.plan, (done, total) => setImporting((i) => (i ? { ...i, progress: { done, total } } : i)));
+    } catch (e) {
+      // Failed before its first write (applyImport reports failures after that in r.failed).
+      setDialog(null);
+      setImporting(null);
+      setBanner(`Import failed: ${errMsg(e)}. Nothing was changed.`);
+      return;
+    } finally {
+      importRunning.current = false;
+    }
+    setDialog(null);
+    setImporting(null);
+    await reload();
+    await rebuildIndex();
+    await refreshCanvases();
+    void storageMon.check();
+    if (r.written.length) recordChange(Date.now());
+    if (r.failed) {
+      setBanner(
+        `Import stopped at “${r.failed.path}”: ${r.failed.error}. ${r.written.length} files were added before that; nothing existing was changed.`,
+      );
+    } else {
+      setToast(`Imported ${r.written.length} files${r.copies.length ? ` (${r.copies.length} saved as copies)` : ''}`);
+    }
+  }, [vault, importing, reload, rebuildIndex, refreshCanvases, storageMon.check]);
+
   // ── Render ───────────────────────────────────────────────────────
 
   if (state.status === 'loading') return <div className="splash">Opening vault…</div>;
@@ -407,6 +577,9 @@ export function App() {
     mainView !== 'note' ? (canvasEntry ? { path: canvasEntry.path, content: canvasEntry.content, hash: canvasEntry.hash } : null) : note;
   const sidebarVisible = compact ? overlay === 'sidebar' : prefs.sidebar;
   const inspectorVisible = compact ? overlay === 'inspector' : prefs.inspector;
+  const backupState = readBackupState();
+  void backupTick; // re-read after export/dismiss
+  const reminder = reminderDays(backupState, Date.now(), index.paths.length);
   const otherNotes = renamePlan ? renamePlan.affected.filter((a) => a.path !== renamePlan.from) : [];
   const linkCount = renamePlan ? renamePlan.affected.reduce((n, a) => n + a.links, 0) : 0;
 
@@ -431,6 +604,42 @@ export function App() {
       {!state.persistent && (
         <div className="banner" role="alert" data-testid="temp-banner">
           {state.warning}
+        </div>
+      )}
+      {saveFailure && (
+        <div className="banner urgent" role="alert" data-testid="save-failure-banner">
+          <span>{saveFailure.message}</span>
+          <span className="banner-actions">
+            <button
+              type="button"
+              className="btn small"
+              onClick={() =>
+                void navigator.clipboard
+                  ?.writeText(saveFailure.content)
+                  .then(() => setToast('Copied the unsaved text'))
+                  .catch(() => setToast('Could not copy the text'))
+              }
+            >
+              Copy text
+            </button>
+            <button type="button" className="btn small" onClick={() => setDialog('trash-browser')}>
+              Open Trash
+            </button>
+            <button type="button" className="btn small" onClick={() => void exportVault()}>
+              Export
+            </button>
+          </span>
+        </div>
+      )}
+      {pendingExport && (
+        <div className="banner" role="status" data-testid="export-ready">
+          <span>Your export is ready ({pendingExport.fileName}).</span>
+          <button type="button" className="btn primary small" onClick={() => void savePendingExport()}>
+            Save export
+          </button>
+          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setPendingExport(null)}>
+            <Icon name="close" size={16} />
+          </button>
         </div>
       )}
       {banner && (
@@ -497,6 +706,20 @@ export function App() {
               </div>
             )}
             {sidebarTab === 'tags' && <TagsPanel index={index} indexVersion={indexVersion} selected={selectedTag} onSelect={setSelectedTag} onOpen={openNote} />}
+            <SidebarFooter
+              key={backupTick}
+              trashCount={trashCount}
+              reminder={reminder}
+              storage={storageMon.level}
+              storagePct={storageMon.pct}
+              exportBusy={backupBusy !== null}
+              onExport={() => void exportVault()}
+              onDismissReminder={() => {
+                dismissReminder(Date.now());
+                setBackupTick((n) => n + 1);
+              }}
+              onOpenTrash={() => setDialog('trash-browser')}
+            />
           </nav>
         )}
         <main className={mainView !== 'note' ? 'main canvas-main' : 'main'}>
@@ -529,6 +752,11 @@ export function App() {
                 onCreateNote={(name) => createNoteAt(name, false)}
                 onSelectNote={setCanvasNote}
                 onConflict={onCanvasConflict}
+                onSaved={() => {
+                  recordChange(Date.now());
+                  setSaveFailure((f) => (f && canvas && f.path === canvas.path ? null : f));
+                }}
+                onSaveError={onSaveError}
                 onToast={setToast}
                 onPromote={(from, to) => void startPromote(from, to)}
               />
@@ -562,6 +790,7 @@ export function App() {
             }}
             onSaved={onSaved}
             onConflict={onConflict}
+            onSaveError={onSaveError}
           />
           )}
         </main>
@@ -685,9 +914,54 @@ export function App() {
           onClose={() => setDialog(null)}
         />
       )}
-      <SettingsPanel open={dialog === 'settings'} onClose={() => setDialog(null)} onRebuildIndex={rebuildIndex} />
+      <SettingsPanel
+        open={dialog === 'settings'}
+        onClose={() => setDialog(null)}
+        onRebuildIndex={rebuildIndex}
+        onOpenTrash={() => setDialog('trash-browser')}
+        vault={state.vault}
+        onOpenFinding={(f) => {
+          setDialog(null);
+          if (f.path.endsWith('.canvas')) void openCanvas(f.path);
+          else void openNote(f.path);
+        }}
+        backup={{ lastExport: backupState.lastExport, busy: backupBusy, onExport: () => void exportVault(), onImportFile: (f) => void startImport(f) }}
+      />
+      <TrashDialog
+        open={dialog === 'trash-browser'}
+        vault={state.vault}
+        onClose={() => setDialog(null)}
+        onToast={setToast}
+        onChanged={(restored, kind) => {
+          void (async () => {
+            await refreshTrash();
+            void storageMon.check();
+            if (!restored) return;
+            await reload();
+            await rebuildIndex();
+            await refreshCanvases();
+            setDialog(null);
+            if (kind === 'canvas') await openCanvas(restored);
+            else await openNote(restored);
+          })();
+        }}
+      />
+      {importing && (
+        <ImportDialog
+          open={dialog === 'import'}
+          fileName={importing.fileName}
+          plan={importing.plan}
+          progress={importing.progress}
+          onConfirm={() => void finishImport()}
+          onClose={() => {
+            if (importing.progress) return;
+            setDialog(null);
+            setImporting(null);
+          }}
+        />
+      )}
       {toast && (
-        <div className="toast" role="status">
+        <div className="toast" role="status" data-testid="toast">
           {toast}
         </div>
       )}

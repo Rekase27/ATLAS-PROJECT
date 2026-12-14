@@ -9,12 +9,13 @@ interface Props {
   note: NoteSnapshot;
   onSaved: (path: string, content: string, hash: string) => void;
   onConflict: (path: string, conflictPath: string, content: string) => void;
+  onSaveError?: (path: string, error: unknown, content: string) => void;
   /** Lets the app flush pending edits before rename/trash. */
-  flushRef: MutableRefObject<(() => Promise<void>) | null>;
+  flushRef: MutableRefObject<(() => Promise<boolean>) | null>;
 }
 
 /** Plain Markdown source editor. Remount with key={path} for each note. */
-export function Editor({ vault, note, onSaved, onConflict, flushRef }: Props) {
+export function Editor({ vault, note, onSaved, onConflict, onSaveError, flushRef }: Props) {
   const { text, setText, status, error, flush } = useAutosave({
     save: (content, hash) => vault.save(note.path, content, hash),
     path: note.path,
@@ -22,6 +23,7 @@ export function Editor({ vault, note, onSaved, onConflict, flushRef }: Props) {
     initialHash: note.hash,
     onSaved,
     onConflict,
+    ...(onSaveError ? { onError: onSaveError } : {}),
   });
   useEffect(() => {
     flushRef.current = flush;

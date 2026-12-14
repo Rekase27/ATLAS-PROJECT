@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { addRelation } from '../../graph/promote';
 import { noteTitle } from '../../vault/tree';
 import { Dialog } from '../Dialog';
@@ -18,9 +18,13 @@ interface Props {
 /** Turns a visual canvas connection into a named relationship in the source note's properties. */
 export function PromoteDialog(p: Props) {
   const [name, setName] = useState('related');
-  useEffect(() => {
+  // Reset while rendering (not in an effect): an effect runs after the dialog is already shown,
+  // so anything typed in that gap would be wiped.
+  const [wasOpen, setWasOpen] = useState(p.open);
+  if (p.open !== wasOpen) {
+    setWasOpen(p.open);
     if (p.open) setName('related');
-  }, [p.open]);
+  }
   const result = useMemo(() => addRelation(p.content, name.trim(), p.linkText), [p.content, name, p.linkText]);
   return (
     <Dialog title="Make relationship" open={p.open} onClose={p.onClose}>

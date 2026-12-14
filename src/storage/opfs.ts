@@ -155,9 +155,30 @@ export class OpfsStorage implements StorageAdapter {
   async move(from: string, to: string): Promise<void> {
     if (await this.exists(to)) throw new FileExistsError(to);
     const content = await this.readText(from);
-    await this.writeText(to, content);
-    const check = await this.readText(to);
-    if (check !== content) throw new Error(`Move verification failed: ${from} -> ${to}`);
+    try {
+      await this.writeText(to, content);
+      const check = await this.readText(to);
+      if (check !== content) throw new Error(`Move verification failed: ${from} -> ${to}`);
+    } catch (e) {
+      // The target did not exist before this call: never leave a partial or empty copy behind.
+      await this.removeFile(to).catch(() => undefined);
+      throw e;
+    }
     await this.removeFile(from);
+  }
+
+  async removeEmptyDir(path: string): Promise<void> {
+    const { dir, name } = splitPath(path);
+    try {
+      const parent = await this.dirHandle(dir, false);
+      const child = await parent.getDirectoryHandle(name);
+      for await (const _ of (child as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
+        throw new Error(`Directory not empty: ${path}`);
+      }
+      await parent.removeEntry(name);
+    } catch (e) {
+      if (isNotFound(e)) throw new FileNotFoundError(path);
+      throw e;
+    }
   }
 }

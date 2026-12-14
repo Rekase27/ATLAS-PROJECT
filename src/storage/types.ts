@@ -39,4 +39,6 @@ export interface StorageAdapter {
   removeFile(path: string): Promise<void>;
   /** Moves a file. Throws FileExistsError if destination exists. */
   move(from: string, to: string): Promise<void>;
+  /** Removes a directory only if it has no children. Throws if it is not empty. */
+  removeEmptyDir(path: string): Promise<void>;
 }

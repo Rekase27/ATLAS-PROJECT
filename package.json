@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "d3-force": "^3.0.1",
+    "fflate": "^0.8.4",
     "micromark": "^4.0.3",
     "micromark-extension-gfm": "^3.0.0",
     "minisearch": "^7.2.0",

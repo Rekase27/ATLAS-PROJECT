@@ -15,7 +15,7 @@ interface Props {
   hasNotes: boolean;
   mode: ViewMode;
   openId: number;
-  flushRef: MutableRefObject<(() => Promise<void>) | null>;
+  flushRef: MutableRefObject<(() => Promise<boolean>) | null>;
   resolver: LinkResolver;
   onMode: (m: ViewMode) => void;
   onNewNote: () => void;
@@ -26,6 +26,7 @@ interface Props {
   onTag: (tag: string) => void;
   onSaved: (path: string, content: string, hash: string) => void;
   onConflict: (path: string, conflictPath: string, content: string) => void;
+  onSaveError: (path: string, error: unknown, content: string) => void;
 }
 
 export function NotePane(p: Props) {
@@ -69,7 +70,7 @@ export function NotePane(p: Props) {
         </button>
       </header>
       {p.mode === 'edit' ? (
-        <Editor key={`${note.path}:${p.openId}`} vault={p.vault} note={note} onSaved={p.onSaved} onConflict={p.onConflict} flushRef={p.flushRef} />
+        <Editor key={`${note.path}:${p.openId}`} vault={p.vault} note={note} onSaved={p.onSaved} onConflict={p.onConflict} onSaveError={p.onSaveError} flushRef={p.flushRef} />
       ) : (
         <Preview content={note.content} title={noteTitle(note.path)} resolver={p.resolver} onOpen={p.onOpen} onCreate={p.onCreateLink} onTag={p.onTag} />
       )}

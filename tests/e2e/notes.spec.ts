@@ -49,6 +49,7 @@ test('pending edits are flushed when switching notes before the debounce fires',
     await createNote(page, 'A');
     await createNote(page, 'B');
     await page.getByRole('tree').getByRole('button', { name: 'A' }).click();
+    await expect(page.locator('#note-title')).toHaveText('A'); // type into A's editor, not B's while A is opening
     await page.getByLabel('Note text').fill('quick edit');
     await page.getByRole('tree').getByRole('button', { name: 'B' }).click(); // immediately
     await expect.poll(() => readFile(page, 'A.md')).toBe('quick edit');

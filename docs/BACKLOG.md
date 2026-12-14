@@ -111,10 +111,16 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [ ] Real-iPad check: graph frame rate with a large vault, pinch feel, label legibility
 
 ## Milestone 7: Local storage reliability and recovery
-- [ ] Export vault (zip of .md + .atlas) / import via Files app
-- [ ] Trash browser + restore + explicit empty
-- [ ] Index rebuild command; integrity scan; storage quota warnings
+- [x] Export vault: `ATLAS-YYYY-MM-DD.zip` of every note and canvas plus `.atlas/export.json` (hashes), checked after zipping before it is offered; Share sheet when available, otherwise a download (verified in WebKit e2e)
+- [x] Import from zip with merge: preview first; new files added, identical skipped, differing files kept and the imported one saved as "Name (imported date)"; never overwrites; unsafe paths and other file types refused; 200 MB / 500 MB / 20 MB limits
+- [x] Backup reminder: last export shown in Settings; sidebar notice after 7 days with changes, dismissible for 24 h; eviction-risk note when storage is not persistent
+- [x] Trash browser: grouped by day, preview, restore (beside a same-named note as "(restored)"), delete forever and Empty Trash with confirmation
+- [x] Index rebuild (Settings, since M3) and "Check vault": read-only report of unreadable files, damaged canvases, cards to missing notes, unreadable frontmatter, broken links, conflict/imported/restored copies, unknown files
+- [x] Storage warnings at 80% / 95% of quota; "storage full" on save keeps the text, shows a banner and retries when there is room
+- [x] Performance (2,000 notes, Codespace CPU): export 0.8 s (0.6 MB zip), import plan 0.06 s + write 0.17 s, vault check 0.6 s
+- [ ] Real-iPad check: Share sheet saves the zip to Files; picker imports from Files / iCloud Drive; Home Screen vs Safari; real quota numbers
 - [-] iCloud sync: deferred until a native-wrapper spike is approved and tested on devices
+- [-] Partial exports, encrypted zips, attachments, automatic trash expiry (non-goals for now)
 
 ## Milestone 8: AI knowledge assistant
 - [ ] Provider configuration (user-supplied key; no paid service without approval)

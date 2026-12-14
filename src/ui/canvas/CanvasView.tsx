@@ -16,11 +16,14 @@ interface Props {
   snapshot: NoteSnapshot; // the canvas file as read
   index: NoteIndex;
   indexVersion: number;
-  flushRef: MutableRefObject<(() => Promise<void>) | null>;
+  flushRef: MutableRefObject<(() => Promise<boolean>) | null>;
   onOpenNote: (path: string) => void;
   onCreateNote: (name: string) => Promise<string | null>;
   onSelectNote: (path: string | null) => void;
   onConflict: (path: string, conflictPath: string) => void;
+  /** Called after each successful save. */
+  onSaved?: () => void;
+  onSaveError?: (path: string, error: unknown, content: string) => void;
   onToast: (msg: string) => void;
   /** Offer to turn a connection between two note cards into a named relationship (explicit, confirmed). */
   onPromote: (from: string, to: string) => void;
@@ -71,8 +74,9 @@ export function CanvasView(p: Props) {
     initialContent: p.snapshot.content,
     initialHash: p.snapshot.hash,
     delayMs: 600,
-    onSaved: () => undefined,
+    onSaved: () => p.onSaved?.(),
     onConflict: (path, conflictPath) => p.onConflict(path, conflictPath),
+    onError: (path, e, content) => p.onSaveError?.(path, e, content),
   });
 
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { sha256 } from '../storage/hash';
 import { ATLAS_DIR, TRASH_DIR, extname, isReserved, joinPath, normalizePath, splitPath } from '../storage/paths';
 import { FileExistsError, type StorageAdapter } from '../storage/types';
+import { parseTrashPath, type TrashItem } from './trash';
 
 export interface NoteSnapshot {
   path: string;
@@ -92,7 +93,13 @@ export class Vault {
 
   private async createFile(p: string, content: string): Promise<NoteSnapshot> {
     if (await this.storage.exists(p)) throw new FileExistsError(p);
-    await this.storage.writeText(p, content);
+    try {
+      await this.storage.writeText(p, content);
+    } catch (e) {
+      // OPFS creates the file before writing; a failed write (e.g. storage full) must not leave it empty.
+      await this.storage.removeFile(p).catch(() => undefined);
+      throw e;
+    }
     return { path: p, content, hash: await sha256(content) };
   }
 
@@ -108,7 +115,7 @@ export class Vault {
     const currentHash = await sha256(current);
     if (currentHash === newHash) return { status: 'unchanged', hash: newHash };
     if (currentHash !== baseHash) {
-      const conflictPath = await this.freePath(p, `conflict ${timestamp(this.now())}`);
+      const conflictPath = await this.availablePath(p, `conflict ${timestamp(this.now())}`);
       await this.storage.writeText(conflictPath, content);
       return { status: 'conflict', conflictPath, currentHash };
     }
@@ -126,7 +133,7 @@ export class Vault {
   private async trashFile(p: string): Promise<string> {
     const stamp = timestamp(this.now()).replace(' ', '_');
     let dest = joinPath(TRASH_DIR, stamp, p);
-    if (await this.storage.exists(dest)) dest = await this.freePath(dest, 'dup');
+    if (await this.storage.exists(dest)) dest = await this.availablePath(dest, 'dup');
     await this.storage.move(p, dest);
     return dest;
   }
@@ -163,15 +170,85 @@ export class Vault {
     return this.trashFile(assertCanvasPath(path));
   }
 
-  /** Finds "name (label).md", "name (label 2).md", … that does not exist yet. */
-  private async freePath(path: string, label: string): Promise<string> {
+  // ── Trash browser: restore and permanent deletion (only inside .trash/) ──
+
+  async listTrash(): Promise<TrashItem[]> {
+    const items: TrashItem[] = [];
+    for (const e of await this.storage.list(TRASH_DIR)) {
+      if (e.kind !== 'file') continue;
+      const t = parseTrashPath(e.path);
+      if (!t) continue;
+      const kind = t.original.startsWith(`${CANVAS_DIR}/`) ? 'canvas' : 'note';
+      const size = (await this.storage.stat(e.path)).size;
+      items.push({ trashPath: e.path, original: t.original, trashedAt: t.trashedAt, kind, size });
+    }
+    return items.sort((a, b) => b.trashedAt.getTime() - a.trashedAt.getTime() || a.original.localeCompare(b.original));
+  }
+
+  /** Moves a trashed file back to its original path, or beside it as "(restored)" if that is taken. */
+  async restoreFromTrash(trashPath: string): Promise<string> {
+    // One restore at a time: two restores choosing the same free name must not overwrite each other.
+    return withLock('.trash', () => this.restoreLocked(trashPath));
+  }
+
+  private async restoreLocked(trashPath: string): Promise<string> {
+    const t = this.assertTrash(trashPath);
+    const taken = new Set((await this.storage.list()).filter((e) => e.kind === 'file').map((e) => e.path.toLowerCase()));
+    const dest = taken.has(t.original.toLowerCase()) ? await this.availablePath(t.original, 'restored', taken) : t.original;
+    await this.storage.move(normalizePath(trashPath), dest);
+    await this.pruneTrashDirs();
+    return dest;
+  }
+
+  async deleteFromTrash(trashPath: string): Promise<void> {
+    this.assertTrash(trashPath);
+    await this.storage.removeFile(normalizePath(trashPath));
+    await this.pruneTrashDirs();
+  }
+
+  /** Permanently deletes every file in the trash. Returns how many were deleted. */
+  async emptyTrash(): Promise<number> {
+    let n = 0;
+    for (const e of await this.storage.list(TRASH_DIR)) {
+      if (e.kind !== 'file') continue;
+      await this.storage.removeFile(e.path);
+      n++;
+    }
+    await this.pruneTrashDirs();
+    return n;
+  }
+
+  private assertTrash(p: string) {
+    const t = parseTrashPath(p);
+    if (!t) throw new Error(`Not an item in the Trash: ${p}`);
+    return t;
+  }
+
+  /** Removes now-empty folders under .trash, deepest first. Never removes anything with content. */
+  private async pruneTrashDirs(): Promise<void> {
+    const dirs = (await this.storage.list(TRASH_DIR)).filter((e) => e.kind === 'directory').map((e) => e.path);
+    dirs.sort((a, b) => b.split('/').length - a.split('/').length);
+    for (const d of dirs) {
+      try {
+        await this.storage.removeEmptyDir(d);
+      } catch {
+        /* not empty or already gone */
+      }
+    }
+  }
+
+  /**
+   * Finds "name (label).md", "name (label 2).md", … that does not exist yet.
+   * `taken` (lower-cased paths) makes the check case-insensitive when given.
+   */
+  async availablePath(path: string, label: string, taken?: Set<string>): Promise<string> {
     const { dir, name } = splitPath(path);
     const ext = extname(path);
     const base = ext ? name.slice(0, -ext.length) : name;
     for (let i = 1; i < 1000; i++) {
       const suffix = i === 1 ? label : `${label} ${i}`;
       const candidate = joinPath(...dir, `${base} (${suffix})${ext}`);
-      if (!(await this.storage.exists(candidate))) return candidate;
+      if (taken ? !taken.has(candidate.toLowerCase()) && !(await this.storage.exists(candidate)) : !(await this.storage.exists(candidate))) return candidate;
     }
     throw new Error(`Could not find a free path for ${path}`);
   }
