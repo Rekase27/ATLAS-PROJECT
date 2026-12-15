@@ -33,6 +33,12 @@ export function Dialog({ title, open, onClose, children, wide }: DialogProps) {
     >
       <h2 className="dialog-title">{title}</h2>
       {children}
+      {/* Last in the DOM so a dialog's own first control (or its autoFocus) keeps the initial focus. */}
+      <button type="button" className="icon-btn dialog-close" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
     </dialog>
   );
 }
@@ -40,6 +46,8 @@ export function Dialog({ title, open, onClose, children, wide }: DialogProps) {
 export function PromptDialog(props: {
   title: string;
   label: string;
+  /** One quiet line under the field. */
+  hint?: string;
   open: boolean;
   initial?: string;
   confirmLabel: string;
@@ -48,9 +56,16 @@ export function PromptDialog(props: {
   onClose: () => void;
 }) {
   const [value, setValue] = useState(props.initial ?? '');
+  const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (props.open) setValue(props.initial ?? '');
   }, [props.open, props.initial]);
+  // A suggested name (e.g. "Untitled") is selected so typing simply replaces it.
+  useEffect(() => {
+    if (!props.open) return;
+    const t = setTimeout(() => inputRef.current?.select(), 0);
+    return () => clearTimeout(t);
+  }, [props.open]);
   return (
     <Dialog title={props.title} open={props.open} onClose={props.onClose}>
       <form
@@ -63,13 +78,16 @@ export function PromptDialog(props: {
         <label className="field">
           <span>{props.label}</span>
           <input
+            ref={inputRef}
             autoFocus
             value={value}
             onChange={(e) => setValue(e.target.value)}
             autoCapitalize="sentences"
             autoCorrect="off"
             spellCheck={false}
+            onFocus={(e) => e.currentTarget.select()}
           />
+          {props.hint && <small className="field-hint">{props.hint}</small>}
         </label>
         {props.error && (
           <p role="alert" className="error-text">

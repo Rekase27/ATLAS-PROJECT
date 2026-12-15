@@ -19,6 +19,8 @@ interface Props {
   resolver: LinkResolver;
   onMode: (m: ViewMode) => void;
   onNewNote: () => void;
+  /** A backup zip picked from the empty state; ATLAS shows what it contains before anything is imported. */
+  onImportFile: (file: File) => void;
   onTrash: () => void;
   onRename: () => void;
   onAskClaude: () => void;
@@ -44,13 +46,47 @@ export function NotePane(p: Props) {
     );
   }
   if (!p.note) {
+    if (p.hasNotes) {
+      return (
+        <div className="empty">
+          <h2>Select a note</h2>
+          <p>Choose a note from the sidebar, or create a new one.</p>
+          <div className="empty-actions">
+            <button type="button" className="btn primary" onClick={p.onNewNote}>
+              <Icon name="plus" size={18} /> New note
+            </button>
+          </div>
+          <p className="empty-keys">
+            <kbd>⌘N</kbd> new note <span aria-hidden="true">·</span> <kbd>⌘O</kbd> open by name
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="empty">
-        <h2>{p.hasNotes ? 'Select a note' : 'Your vault is empty'}</h2>
-        <p>{p.hasNotes ? 'Choose a note from the sidebar, or create a new one.' : 'Create your first note to get started.'}</p>
-        <button type="button" className="btn primary" onClick={p.onNewNote}>
-          <Icon name="plus" size={18} /> New note
-        </button>
+        <h2>Your vault is empty</h2>
+        <p>Create your first note to get started, or bring in a backup from Files.</p>
+        <div className="empty-actions">
+          <button type="button" className="btn primary" onClick={p.onNewNote}>
+            <Icon name="plus" size={18} /> New note
+          </button>
+          <label className="btn">
+            <Icon name="import" size={18} /> Import backup…
+            <input
+              type="file"
+              accept=".zip,application/zip"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (f) p.onImportFile(f);
+              }}
+            />
+          </label>
+        </div>
+        <p className="empty-keys">
+          <kbd>⌘N</kbd> new note <span aria-hidden="true">·</span> <kbd>⌘O</kbd> open by name
+        </p>
       </div>
     );
   }

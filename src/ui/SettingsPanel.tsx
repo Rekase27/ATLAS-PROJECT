@@ -66,11 +66,9 @@ export function SettingsPanel({
     <Dialog title="Settings" open={open} onClose={onClose}>
       <BackupSection {...backup} showRisk={report !== null && report.persisted === false && !report.standalone} />
       <section aria-labelledby="env-heading" className="settings-section">
-        <h3 id="env-heading">Storage on this device</h3>
+        <h3 id="env-heading">This device</h3>
         {report ? (
           <dl className="props">
-            <dt>Local file storage (OPFS)</dt>
-            <dd data-testid="opfs">{report.opfs.available ? 'Available' : `Unavailable — ${report.opfs.reason}`}</dd>
             <dt>Persistent storage</dt>
             <dd data-testid="persisted">
               {report.persisted === null ? 'API unavailable' : report.persisted ? 'Granted' : 'Not granted'}
@@ -102,13 +100,33 @@ export function SettingsPanel({
                 Open Trash
               </button>
             </dd>
-            <dt>Cross-tab write locks</dt>
-            <dd>{report.webLocks ? 'Available' : 'Unavailable'}</dd>
           </dl>
         ) : (
           <p>Checking…</p>
         )}
         <p className="muted">iCloud sync is not available yet. Notes are stored only on this device, in this browser.</p>
+      </section>
+      <section aria-labelledby="keys-heading" className="settings-section">
+        <h3 id="keys-heading">Keyboard shortcuts</h3>
+        <dl className="props">
+          {SHORTCUTS.map((s) => (
+            <div key={s.command} style={{ display: 'contents' }}>
+              <dt>{SHORTCUT_NAMES[s.command]}</dt>
+              <dd className="mono">{s.label}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section aria-labelledby="adv-heading" className="settings-section advanced">
+        <h3 id="adv-heading" className="settings-group">Advanced</h3>
+        {report && (
+          <dl className="props">
+            <dt>Local file storage (OPFS)</dt>
+            <dd data-testid="opfs">{report.opfs.available ? 'Available' : `Unavailable — ${report.opfs.reason}`}</dd>
+            <dt>Cross-tab write locks</dt>
+            <dd>{report.webLocks ? 'Available' : 'Unavailable'}</dd>
+          </dl>
+        )}
       </section>
       <section aria-labelledby="check-heading" className="settings-section">
         <h3 id="check-heading">Storage self-check</h3>
@@ -151,17 +169,6 @@ export function SettingsPanel({
         </button>
         {rebuilt && <p data-testid="rebuild-result">{rebuilt}</p>}
         <VaultCheckSection vault={vault} onOpen={onOpenFinding} />
-      </section>
-      <section aria-labelledby="keys-heading" className="settings-section">
-        <h3 id="keys-heading">Keyboard shortcuts</h3>
-        <dl className="props">
-          {SHORTCUTS.map((s) => (
-            <div key={s.command} style={{ display: 'contents' }}>
-              <dt>{SHORTCUT_NAMES[s.command]}</dt>
-              <dd className="mono">{s.label}</dd>
-            </div>
-          ))}
-        </dl>
       </section>
       <div className="dialog-actions">
         <button autoFocus type="button" className="btn primary" onClick={onClose}>
