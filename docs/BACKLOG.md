@@ -38,7 +38,7 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [!] Real-iPad check: Safari may reserve ⌘N for "new window"; split-view sizes; Pencil and touch feel
 - [-] Multiple vaults / vault switcher: deferred (single device vault for MVP)
 - [-] Folder create/rename, drag-and-drop in the tree: Milestone 3 (with rename and link updates)
-- [-] Tree keyboard navigation with arrow keys: Milestone 9 accessibility pass
+- [x] Tree keyboard navigation with arrow keys: done in Milestone 9
 
 ## Milestone 3: Markdown note engine
 
@@ -129,8 +129,18 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [ ] Real-iPad check: Claude app appears in the Share sheet; long text through the Share sheet; pasting a long reply
 
 ## Milestone 9: iPad and PWA experience
-- [ ] Install prompt guidance, splash, orientation/multitasking, Pencil and keyboard
-- [ ] Real-device test pass
+Design: `docs/superpowers/specs/2026-12-15-ipad-pwa-design.md`.
+- [x] Design refresh merged first (PR #1): paper-and-ink palette, serif titles, icon rail, quieter chrome
+- [x] Blocked storage: the temporary-vault banner has **How to fix**; the steps match the cause (update iPadOS / open in its own tab / Private Browsing, Block All Cookies, Lockdown Mode) and show Safari's reason (e2e, storage forced to refuse)
+- [x] Install guide: "Install on Home Screen" row in a Safari tab on iPad/iPhone when storage works; three steps; "Don't show again" remembered; always available from Settings → This device (e2e)
+- [x] Home Screen polish: theme colour per light/dark, manifest colours, inline launch background (no white flash), no rubber-band page scroll, no long-press callouts or text selection on app chrome; service-worker cache bumped to v2
+- [-] Launch images (`apple-touch-startup-image`): one PNG per device and orientation; the background colour covers it
+- [x] Split View / Slide Over: screenshots at 320, 375, 507, 678, 694, 981 px and portrait 834 × 1194; narrow widths now use 20 px note margins and a smaller title
+- [x] File tree keyboard navigation (tree pattern, roving tabindex): ↑/↓, →/←, Home/End, Enter (e2e)
+- [x] ⌥⌘N and ⌥⌘O as alternates to ⌘N / ⌘O, which Safari tabs may keep; matched on the physical key because ⌥ changes the character (unit + e2e)
+- [x] Scribble: the editor is a plain textarea, which Scribble supports natively (no change)
+- [~] E2E for this milestone verified in Chromium only (WebKit couldn't be downloaded in the agent sandbox); run `npm run test:e2e` in the Codespace
+- [!] Real-device test pass: install flow and icon, standalone status bar colours, Split View sizes, Scribble in the editor, ⌘N / ⌥⌘N in Safari vs the installed app
 
 ## Milestone 10: Security, quality, release preparation
 - [ ] CSP review, dependency audit, threat model (AI and import paths)

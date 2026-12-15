@@ -515,3 +515,21 @@ kbd {
 .dialog-close { position: absolute; top: var(--space-3); right: var(--space-3); }
 .dialog { position: fixed; }
 .inspector .pane-title { margin: var(--space-6) 0 var(--space-2); } .inspector .pane-title:first-child { margin-top: var(--space-4); }
+
+/* ── Milestone 9: iPad and Home Screen ───────────────────────────── */
+/* App chrome behaves like native controls: no long-press callout, no stray text selection. Note text is unaffected. */
+.toolbar, .rail, .sidebar-footer, .btn, .icon-btn, .rail-btn, .tree-row, .footer-row, .segmented {
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+html { overscroll-behavior: none; }
+.steps { margin: var(--space-4) 0; padding-left: 1.4em; display: grid; gap: var(--space-3); line-height: 1.5; }
+.steps li::marker { color: var(--accent); font-weight: 600; }
+.inline-glyph { vertical-align: -3px; color: var(--accent); }
+.small-print { font-size: 13px; line-height: 1.5; }
+.small-print.mono { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.install-row { color: var(--accent); }
+.install-row:hover { color: var(--accent); }
+.props dd .btn.small { margin-left: var(--space-2); }
+.tree-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Narrow Split View / Slide Over: give the text the width instead of the margins. */
+@media (max-width: 700px) { .note { padding: var(--space-6) var(--space-5, 20px) 96px; } .note-header h1 { font-size: 28px; } }

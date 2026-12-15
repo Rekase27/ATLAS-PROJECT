@@ -36,6 +36,7 @@ export function SettingsPanel({
   onOpenTrash,
   vault,
   onOpenFinding,
+  onInstallHelp,
 }: {
   open: boolean;
   onClose: () => void;
@@ -44,6 +45,7 @@ export function SettingsPanel({
   onOpenTrash: () => void;
   vault: Vault;
   onOpenFinding: (f: CheckFinding) => void;
+  onInstallHelp?: () => void;
 }) {
   const [trashBytes, setTrashBytes] = useState<number | null>(null);
   useEffect(() => {
@@ -86,7 +88,14 @@ export function SettingsPanel({
               )}
             </dd>
             <dt>Launched from Home Screen</dt>
-            <dd>{report.standalone ? 'Yes' : 'No'}</dd>
+            <dd>
+              {report.standalone ? 'Yes' : 'No'}
+              {!report.standalone && onInstallHelp && (
+                <button type="button" className="btn small" onClick={onInstallHelp}>
+                  How to install
+                </button>
+              )}
+            </dd>
             <dt>Storage used</dt>
             <dd data-testid="storage-used">
               {report.quota && report.quota.quota > 0
@@ -112,7 +121,7 @@ export function SettingsPanel({
           {SHORTCUTS.map((s) => (
             <div key={s.command} style={{ display: 'contents' }}>
               <dt>{SHORTCUT_NAMES[s.command]}</dt>
-              <dd className="mono">{s.label}</dd>
+              <dd className="mono">{s.altLabel ? `${s.label} or ${s.altLabel}` : s.label}</dd>
             </div>
           ))}
         </dl>

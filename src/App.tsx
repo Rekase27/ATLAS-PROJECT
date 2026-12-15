@@ -16,6 +16,8 @@ import { ConfirmDialog, Dialog, PromptDialog } from './ui/Dialog';
 import { FileTree } from './ui/FileTree';
 import { Icon, type IconName } from './ui/Icon';
 import { requestPersistence } from './platform';
+import { dismissInstallHint, installHintDismissed, isAppleTouchBrowser, runningInFrame, storageFixKind } from './app/installHelp';
+import { InstallGuideDialog, StorageFixDialog } from './ui/InstallHelp';
 import { Inspector } from './ui/Inspector';
 import { NotePane, type ViewMode } from './ui/NotePane';
 import { QuickSwitcher } from './ui/QuickSwitcher';
@@ -56,7 +58,7 @@ function loadPrefs(): Prefs {
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | null;
+type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | 'install' | 'storage-fix' | null;
 type SidebarTab = 'files' | 'search' | 'tags' | 'canvas' | 'graph';
 const SIDEBAR_TABS: { id: SidebarTab; label: string; icon: IconName }[] = [
   { id: 'files', label: 'Files', icon: 'files' },
@@ -83,6 +85,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function App() {
   const { state, reload } = useVault();
   const compact = useMediaQuery('(max-width: 700px)');
+  const [installHidden, setInstallHidden] = useState(() => installHintDismissed());
   const [prefs, setPrefs] = useState(loadPrefs);
   const [overlay, setOverlay] = useState<'sidebar' | 'inspector' | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -705,6 +708,8 @@ export function App() {
       </div>
     );
   if (!index) return <div className="splash">Indexing notes…</div>;
+  // Only where installing helps: a browser tab on an iPad or iPhone, with storage working.
+  const showInstallHint = state.persistent && !installHidden && isAppleTouchBrowser();
 
   const canvasEntry = canvasNote ? index.get(canvasNote) : undefined;
   const inspectorNote: NoteSnapshot | null =
@@ -762,7 +767,12 @@ export function App() {
 
       {!state.persistent && (
         <div className="banner" role="alert" data-testid="temp-banner">
-          {state.warning}
+          <span>{state.warning}</span>
+          <span className="banner-actions">
+            <button type="button" className="btn small" onClick={() => setDialog('storage-fix')}>
+              How to fix
+            </button>
+          </span>
         </div>
       )}
       {saveFailure && (
@@ -882,6 +892,8 @@ export function App() {
                 setBackupTick((n) => n + 1);
               }}
               onOpenTrash={() => setDialog('trash-browser')}
+              showInstall={showInstallHint}
+              onInstall={() => setDialog('install')}
             />
             </div>
           </nav>
@@ -1086,6 +1098,25 @@ export function App() {
           onClose={() => setDialog(null)}
         />
       )}
+      <InstallGuideDialog
+        open={dialog === 'install'}
+        onClose={() => setDialog(null)}
+        {...(showInstallHint
+          ? {
+              onNever: () => {
+                dismissInstallHint();
+                setInstallHidden(true);
+                setDialog(null);
+              },
+            }
+          : {})}
+      />
+      <StorageFixDialog
+        open={dialog === 'storage-fix'}
+        onClose={() => setDialog(null)}
+        fix={storageFixKind(state.status === 'ready' ? state.blockedReason : undefined, runningInFrame())}
+        {...(state.status === 'ready' && state.blockedReason !== undefined ? { reason: state.blockedReason } : {})}
+      />
       <SettingsPanel
         open={dialog === 'settings'}
         onClose={() => setDialog(null)}
@@ -1098,7 +1129,8 @@ export function App() {
           else void openNote(f.path);
         }}
         backup={{ lastExport: backupState.lastExport, busy: backupBusy, onExport: () => void exportVault(), onImportFile: (f) => void startImport(f) }}
-      />
+        onInstallHelp={() => setDialog('install')}
+        />
       <AskClaudePanel
         open={dialog === 'ask-claude'}
         initial={askInitial}
