@@ -341,6 +341,6 @@ test('the Ask Claude button text has enough contrast in light mode', async ({ br
     await page.emulateMedia({ colorScheme: 'light' });
     await note(page, 'A', 'alpha');
     const color = await page.getByRole('button', { name: 'Ask Claude' }).evaluate((el) => getComputedStyle(el).color);
-    expect(color).toBe('rgb(31, 86, 184)');
+    expect(color).toBe('rgb(154, 67, 32)'); // #9a4320 ember: 6:1 on the light button background
   });
 });

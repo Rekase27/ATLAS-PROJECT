@@ -14,7 +14,8 @@ import { normalizePath } from './storage/paths';
 import { FileExistsError } from './storage/types';
 import { ConfirmDialog, Dialog, PromptDialog } from './ui/Dialog';
 import { FileTree } from './ui/FileTree';
-import { Icon } from './ui/Icon';
+import { Icon, type IconName } from './ui/Icon';
+import { requestPersistence } from './platform';
 import { Inspector } from './ui/Inspector';
 import { NotePane, type ViewMode } from './ui/NotePane';
 import { QuickSwitcher } from './ui/QuickSwitcher';
@@ -57,6 +58,25 @@ function loadPrefs(): Prefs {
 
 type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | null;
 type SidebarTab = 'files' | 'search' | 'tags' | 'canvas' | 'graph';
+const SIDEBAR_TABS: { id: SidebarTab; label: string; icon: IconName }[] = [
+  { id: 'files', label: 'Files', icon: 'files' },
+  { id: 'search', label: 'Search', icon: 'search' },
+  { id: 'tags', label: 'Tags', icon: 'tag' },
+  { id: 'canvas', label: 'Canvas', icon: 'canvas' },
+  { id: 'graph', label: 'Graph', icon: 'graph' },
+];
+
+/** Asked once per session, when a note is first created. */
+let askedPersistence = false;
+
+/** "Untitled", then "Untitled 2", … — the first name not yet used at the top of the vault. */
+function untitledName(paths: string[]): string {
+  const taken = new Set(paths.map((p) => p.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? 'Untitled' : `Untitled ${n}`;
+    if (!taken.has(`${name.toLowerCase()}.md`)) return name;
+  }
+}
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -268,6 +288,11 @@ export function App() {
       const path = toNotePath(input);
       const content = `# ${noteTitle(path)}\n`;
       const created = await vault.create(path, content);
+      // The first note is real data now: ask the browser to keep it (Safari grants this quietly, or not at all).
+      if (!askedPersistence) {
+        askedPersistence = true;
+        void requestPersistence().catch(() => null);
+      }
       index?.update(created.path, content, created.hash);
       bumpIndex();
       setDialog(null);
@@ -698,7 +723,32 @@ export function App() {
         <button type="button" className="icon-btn" onClick={() => toggle('sidebar')} aria-label="Toggle sidebar" aria-pressed={sidebarVisible} title={`Sidebar (${shortcutLabel('toggle-sidebar')})`}>
           <Icon name="sidebar" />
         </button>
-        <div className="toolbar-title">{mainView === 'graph' ? 'Graph' : mainView === 'canvas' && canvas ? canvasName(canvas.path) : note ? noteTitle(note.path) : 'ATLAS'}</div>
+        <div className="toolbar-title">
+          {mainView === 'graph' ? (
+            'Graph'
+          ) : mainView === 'canvas' && canvas ? (
+            <>
+              <span className="crumb">Canvas</span>
+              <span className="crumb-sep" aria-hidden="true">/</span>
+              {canvasName(canvas.path)}
+            </>
+          ) : note ? (
+            <>
+              {note.path
+                .split('/')
+                .slice(0, -1)
+                .map((f, i) => (
+                  <span key={i}>
+                    <span className="crumb">{f}</span>
+                    <span className="crumb-sep" aria-hidden="true">/</span>
+                  </span>
+                ))}
+              {noteTitle(note.path)}
+            </>
+          ) : (
+            <span className="wordmark">Atlas</span>
+          )}
+        </div>
         <button type="button" className="icon-btn" onClick={() => run('new-note')} aria-label="New note" title={`New note (${shortcutLabel('new-note')})`}>
           <Icon name="plus" />
         </button>
@@ -763,24 +813,28 @@ export function App() {
       <div className="panes">
         {sidebarVisible && (
           <nav className="sidebar" aria-label="Vault">
+            <div className="rail" role="tablist" aria-label="Sidebar view" aria-orientation="vertical">
+              {SIDEBAR_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={sidebarTab === t.id}
+                  title={t.label}
+                  className={sidebarTab === t.id ? 'rail-btn active' : 'rail-btn'}
+                  onClick={() => {
+                    setSidebarTab(t.id);
+                    if (t.id === 'search') setSearchFocus((n) => n + 1);
+                  }}
+                >
+                  <Icon name={t.icon} />
+                  <span className="sr-only">{t.label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="sidebar-panel">
             <div className="pane-head">
-              <div className="tabs" role="tablist" aria-label="Sidebar view">
-                {(['files', 'search', 'tags', 'canvas', 'graph'] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    role="tab"
-                    aria-selected={sidebarTab === t}
-                    className={sidebarTab === t ? 'tab active' : 'tab'}
-                    onClick={() => {
-                      setSidebarTab(t);
-                      if (t === 'search') setSearchFocus((n) => n + 1);
-                    }}
-                  >
-                    {t === 'files' ? 'Files' : t === 'search' ? 'Search' : t === 'tags' ? 'Tags' : t === 'canvas' ? 'Canvas' : 'Graph'}
-                  </button>
-                ))}
-              </div>
+              <h2 className="pane-title">{SIDEBAR_TABS.find((t) => t.id === sidebarTab)?.label}</h2>
               {compact && (
                 <button type="button" className="icon-btn" onClick={() => setOverlay(null)} aria-label="Close sidebar">
                   <Icon name="close" />
@@ -829,6 +883,7 @@ export function App() {
               }}
               onOpenTrash={() => setDialog('trash-browser')}
             />
+            </div>
           </nav>
         )}
         <main className={mainView !== 'note' ? 'main canvas-main' : 'main'}>
@@ -882,6 +937,7 @@ export function App() {
             resolver={index.resolver}
             onMode={setMode}
             onNewNote={() => run('new-note')}
+            onImportFile={(f) => void startImport(f)}
             onTrash={() => setDialog('trash')}
             onRename={() => {
               setDialogError(null);
@@ -926,7 +982,7 @@ export function App() {
         {compact && overlay && <div className="scrim" onClick={() => setOverlay(null)} aria-hidden="true" />}
       </div>
 
-      <PromptDialog title="New note" label="Name (use / for folders, e.g. Projects/Idea)" open={dialog === 'new'} initial="" confirmLabel="Create" error={dialogError} onSubmit={createNoteAt} onClose={() => setDialog(null)} />
+      <PromptDialog title="New note" label="Name" hint="Type Folder/Name to file it in a folder." open={dialog === 'new'} initial={untitledName(index.paths)} confirmLabel="Create" error={dialogError} onSubmit={createNoteAt} onClose={() => setDialog(null)} />
       <PromptDialog
         title="Rename or move note"
         label="New name (use / for folders)"

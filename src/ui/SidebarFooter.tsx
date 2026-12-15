@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import type { StorageLevel } from '../storage/quota';
 
 export function SidebarFooter(p: {
@@ -30,8 +31,9 @@ export function SidebarFooter(p: {
           </button>
         </div>
       )}
-      <button type="button" className="btn wide" onClick={p.onOpenTrash} data-testid="trash-button">
-        Trash ({p.trashCount})
+      <button type="button" className="footer-row" onClick={p.onOpenTrash} data-testid="trash-button">
+        <Icon name="trash" size={18} />
+        Trash <span className="footer-count">({p.trashCount})</span>
       </button>
     </div>
   );
