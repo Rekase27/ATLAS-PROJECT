@@ -188,7 +188,8 @@ export function renderNote(text: string, opts: RenderOptions): string {
   const body = split.body;
   const masked = maskCode(body);
   const tokens: string[] = [];
-  const replacements: { start: number; end: number; html: string }[] = [];
+  const labels: string[] = []; // plain-text form of each token, for placeholders that land inside an attribute
+  const replacements: { start: number; end: number; html: string; text: string }[] = [];
 
   for (const l of extractLinks(body, masked)) {
     const label = l.alias ?? (l.heading && l.target ? `${l.target} › ${l.heading}` : l.target || l.heading || '');
@@ -197,10 +198,15 @@ export function renderNote(text: string, opts: RenderOptions): string {
     const attrs = [`class="${cls}"`, `href="#"`, `data-target="${escapeHtml(l.target)}"`];
     if (path) attrs.push(`data-path="${escapeHtml(path)}"`);
     if (l.heading) attrs.push(`data-heading="${escapeHtml(l.heading)}"`);
-    replacements.push({ start: l.start, end: l.end, html: `<a ${attrs.join(' ')}>${escapeHtml(label)}</a>` });
+    replacements.push({ start: l.start, end: l.end, html: `<a ${attrs.join(' ')}>${escapeHtml(label)}</a>`, text: label });
   }
   for (const t of extractTags(body, masked)) {
-    replacements.push({ start: t.start, end: t.end, html: `<a class="tag" href="#" data-tag="${escapeHtml(t.name.toLowerCase())}">#${escapeHtml(t.name)}</a>` });
+    replacements.push({
+      start: t.start,
+      end: t.end,
+      html: `<a class="tag" href="#" data-tag="${escapeHtml(t.name.toLowerCase())}">#${escapeHtml(t.name)}</a>`,
+      text: `#${t.name}`,
+    });
   }
   replacements.sort((a, b) => a.start - b.start);
 
@@ -210,12 +216,19 @@ export function renderNote(text: string, opts: RenderOptions): string {
     if (r.start < pos) continue;
     source += body.slice(pos, r.start) + P_OPEN + tokens.length + P_CLOSE;
     tokens.push(r.html);
+    labels.push(r.text);
     pos = r.end;
   }
   source += body.slice(pos);
 
   const html = micromark(source, { extensions: [gfm()], htmlExtensions: [gfmHtml()] });
-  return html.replace(new RegExp(`${P_OPEN}(\\d+)${P_CLOSE}`, 'g'), (_, i: string) => tokens[Number(i)] ?? '');
+  const placeholder = new RegExp(`${P_OPEN}(\\d+)${P_CLOSE}`, 'g');
+  // A link or tag can end up inside an attribute (an image's alt text, a link title). There it becomes escaped
+  // plain text: inserting the element would close the attribute early. micromark escapes < and > inside
+  // attribute values, so <[^>]*> spans exactly one tag.
+  return html
+    .replace(/<[^>]*>/g, (tag) => tag.replace(placeholder, (_, i: string) => escapeHtml(labels[Number(i)] ?? '')))
+    .replace(placeholder, (_, i: string) => tokens[Number(i)] ?? '');
 }
 
 // ── Rewriting (used when renaming notes) ─────────────────────────────────────

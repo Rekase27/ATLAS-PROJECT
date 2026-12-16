@@ -45,6 +45,7 @@ NoteIndex (links, backlinks, tags, headings, MiniSearch full-text) ─ in memory
   Milestone 8 kept it: Ask Claude hands text to the Claude app and makes no request. Widen it only if an
   API-key target is approved later, and only for that provider.
 - The service worker caches only the app shell and build assets, never vault data.
+- Threat model and findings: `docs/SECURITY.md` (Milestone 10). Hosting headers: `docs/RELEASE.md`.
 
 ## Markdown engine (Milestone 3, `src/notes/`)
 

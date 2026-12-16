@@ -69,16 +69,29 @@ export class NoteIndex {
     this.search.add(this.toDoc(entry));
   }
 
-  static async build(vault: Vault): Promise<NoteIndex> {
+  /**
+   * Reads every note and indexes it. Reads run 16 at a time: OPFS file access and hashing are asynchronous, and
+   * one-at-a-time reads made opening a 5000-note vault take about 11 s (Milestone 10 budget: docs/RELEASE.md).
+   * Notes are indexed in path order, as before.
+   */
+  static async build(vault: Vault, concurrency = 16): Promise<NoteIndex> {
     const index = new NoteIndex();
-    for (const path of await vault.listNotes()) {
-      try {
-        const snap = await vault.read(path);
-        index.put(path, snap.content, snap.hash);
-      } catch (e) {
-        console.warn(`Index: could not read ${path}`, e);
+    const paths = await vault.listNotes();
+    const snaps: (Awaited<ReturnType<Vault['read']>> | null)[] = new Array(paths.length).fill(null);
+    let next = 0;
+    const worker = async () => {
+      while (next < paths.length) {
+        const i = next++;
+        const path = paths[i]!;
+        try {
+          snaps[i] = await vault.read(path);
+        } catch (e) {
+          console.warn(`Index: could not read ${path}`, e);
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, paths.length) }, worker));
+    for (const [i, snap] of snaps.entries()) if (snap) index.put(paths[i]!, snap.content, snap.hash);
     return index;
   }
 

@@ -143,9 +143,16 @@ Design: `docs/superpowers/specs/2026-12-15-ipad-pwa-design.md`.
 - [!] Real-device test pass: install flow and icon, standalone status bar colours, Split View sizes, Scribble in the editor, ⌘N / ⌥⌘N in Safari vs the installed app
 
 ## Milestone 10: Security, quality, release preparation
-- [ ] CSP review, dependency audit, threat model (AI and import paths)
-- [ ] Accessibility pass, performance budget with large vaults
-- [ ] Release checklist (deployment only with approval)
+Threat model: `docs/SECURITY.md`. Release checklist and performance budget: `docs/RELEASE.md`.
+- [x] CSP review (kept; `frame-ancestors` needs an HTTP header when hosted), `npm audit` 0 vulnerabilities, threat model for rendering, import and Ask Claude
+- [x] Fixed: a `[[link]]`/`#tag` inside an image's alt text or a link title closed the HTML attribute (unit tests)
+- [x] Fixed: zip imports limited to 20,000 files, checked before inflating (unit test)
+- [x] Performance budget at 5,000 notes, enforced in `npm run test:perf`; browser measurement `npm run test:perf:browser`
+- [x] Opening a 5,000-note vault: 11.2 s → 5.3 s (notes read 16 at a time)
+- [x] Accessibility: text contrast ≥ 4.5:1 (faint grey no longer used for text), names on every control, visible focus incl. the editor, rail and tree are single Tab stops with arrow keys (e2e)
+- [x] Release checklist; deployment only with approval
+- [ ] Decision needed (Level 2): an index cache in `.atlas/` to open large vaults faster than reading every note
+- [!] Real-device checks: VoiceOver pass and the iPad list in `docs/RELEASE.md`
 
 ## Deferred (after MVP)
 - Plugins, publishing, collaboration, native iCloud sync, version history

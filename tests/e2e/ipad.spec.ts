@@ -84,3 +84,20 @@ test('⌥⌘N creates a note where Safari keeps ⌘N for itself', async ({ brows
     await expect(page.getByRole('dialog', { name: 'New note' })).toBeVisible();
   });
 });
+
+test('sidebar rail: one Tab stop, arrow keys switch views', async ({ browser, baseURL }) => {
+  await withPersistentContext(browser, baseURL!, async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto('/');
+    const rail = page.getByRole('tablist', { name: 'Sidebar view' });
+    await expect(rail.locator('[tabindex="0"]')).toHaveCount(1);
+    await rail.getByRole('tab', { name: 'Files' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(rail.getByRole('tab', { name: 'Search' })).toBeFocused();
+    await expect(rail.getByRole('tab', { name: 'Search' })).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('End');
+    await expect(rail.getByRole('tab', { name: 'Graph' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(rail.getByRole('tab', { name: 'Files' })).toBeFocused();
+  });
+});

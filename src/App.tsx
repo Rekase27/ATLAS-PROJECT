@@ -823,13 +823,37 @@ export function App() {
       <div className="panes">
         {sidebarVisible && (
           <nav className="sidebar" aria-label="Vault">
-            <div className="rail" role="tablist" aria-label="Sidebar view" aria-orientation="vertical">
+            <div
+              className="rail"
+              role="tablist"
+              aria-label="Sidebar view"
+              aria-orientation="vertical"
+              onKeyDown={(e) => {
+                // One Tab stop for the whole rail; ↑/↓ (and Home/End) move between views, as in a native tab bar.
+                const i = SIDEBAR_TABS.findIndex((t) => t.id === sidebarTab);
+                const to =
+                  e.key === 'ArrowDown' ? (i + 1) % SIDEBAR_TABS.length
+                  : e.key === 'ArrowUp' ? (i - 1 + SIDEBAR_TABS.length) % SIDEBAR_TABS.length
+                  : e.key === 'Home' ? 0
+                  : e.key === 'End' ? SIDEBAR_TABS.length - 1
+                  : -1;
+                if (to < 0) return;
+                e.preventDefault();
+                const next = SIDEBAR_TABS[to]!;
+                setSidebarTab(next.id);
+                const tab = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[to];
+                tab?.focus();
+                // Panels such as Search focus their field when they appear; keep focus on the rail while arrowing.
+                setTimeout(() => tab?.focus(), 0);
+              }}
+            >
               {SIDEBAR_TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   role="tab"
                   aria-selected={sidebarTab === t.id}
+                  tabIndex={sidebarTab === t.id ? 0 : -1}
                   title={t.label}
                   className={sidebarTab === t.id ? 'rail-btn active' : 'rail-btn'}
                   onClick={() => {
