@@ -1,5 +1,5 @@
 // ATLAS service worker — app-shell caching only. It never caches or touches vault data.
-const CACHE = 'atlas-shell-v1';
+const CACHE = 'atlas-shell-v2'; // v2: redesign colours in the manifest
 const PRECACHE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

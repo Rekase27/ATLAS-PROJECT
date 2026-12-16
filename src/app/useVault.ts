@@ -6,7 +6,7 @@ import { buildTree, type TreeNode } from '../vault/tree';
 
 export type VaultState =
   | { status: 'loading' }
-  | { status: 'ready'; vault: Vault; tree: TreeNode[]; persistent: boolean; warning?: string }
+  | { status: 'ready'; vault: Vault; tree: TreeNode[]; persistent: boolean; warning?: string; blockedReason?: string }
   | { status: 'error'; message: string };
 
 export const DEFAULT_VAULT_NAME = 'vault';
@@ -18,7 +18,7 @@ export const DEFAULT_VAULT_NAME = 'vault';
 export function useVault() {
   const [state, setState] = useState<VaultState>({ status: 'loading' });
 
-  const refresh = useCallback(async (vault: Vault, extra: { persistent: boolean; warning?: string }) => {
+  const refresh = useCallback(async (vault: Vault, extra: { persistent: boolean; warning?: string; blockedReason?: string }) => {
     const entries = await vault.storage.list();
     setState({ status: 'ready', vault, tree: buildTree(entries), ...extra });
   }, []);
@@ -36,6 +36,7 @@ export function useVault() {
           if (!cancelled)
             await refresh(vault, {
               persistent: false,
+              ...(probe.reason === undefined ? {} : { blockedReason: probe.reason }),
               warning: `Local storage is unavailable (${probe.reason}). Notes in this session are temporary and will be lost when the page closes.`,
             });
         }
@@ -50,7 +51,11 @@ export function useVault() {
 
   const reload = useCallback(async () => {
     if (state.status !== 'ready') return;
-    const extra = state.warning === undefined ? { persistent: state.persistent } : { persistent: state.persistent, warning: state.warning };
+    const extra = {
+      persistent: state.persistent,
+      ...(state.warning === undefined ? {} : { warning: state.warning }),
+      ...(state.blockedReason === undefined ? {} : { blockedReason: state.blockedReason }),
+    };
     await refresh(state.vault, extra);
   }, [state, refresh]);
 

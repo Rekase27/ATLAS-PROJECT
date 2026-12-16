@@ -10,6 +10,8 @@ export function SidebarFooter(p: {
   onExport: () => void;
   onDismissReminder: () => void;
   onOpenTrash: () => void;
+  showInstall?: boolean;
+  onInstall?: () => void;
 }) {
   return (
     <div className="sidebar-footer">
@@ -30,6 +32,12 @@ export function SidebarFooter(p: {
             Dismiss
           </button>
         </div>
+      )}
+      {p.showInstall && p.onInstall && (
+        <button type="button" className="footer-row install-row" onClick={p.onInstall} data-testid="install-hint">
+          <Icon name="add-home" size={18} />
+          Install on Home Screen
+        </button>
       )}
       <button type="button" className="footer-row" onClick={p.onOpenTrash} data-testid="trash-button">
         <Icon name="trash" size={18} />
