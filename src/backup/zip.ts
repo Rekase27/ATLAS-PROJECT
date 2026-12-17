@@ -7,8 +7,19 @@ export function zipFiles(files: Record<string, string>): Uint8Array {
   return zipSync(input, { level: 6 });
 }
 
-export const LIMITS = { zipBytes: 200 * 1024 * 1024, totalBytes: 500 * 1024 * 1024, fileBytes: 20 * 1024 * 1024 };
-export type ZipLimits = typeof LIMITS;
+export interface ZipLimits {
+  zipBytes: number;
+  totalBytes: number;
+  fileBytes: number;
+  /** Entries in the archive. Many tiny files would otherwise freeze the import preview. */
+  files?: number;
+}
+export const LIMITS: Required<ZipLimits> = {
+  zipBytes: 200 * 1024 * 1024,
+  totalBytes: 500 * 1024 * 1024,
+  fileBytes: 20 * 1024 * 1024,
+  files: 20_000,
+};
 
 const mb = (n: number) => `${Math.round(n / (1024 * 1024))} MB`;
 
@@ -24,6 +35,8 @@ export function readZip(bytes: Uint8Array, limits: ZipLimits = LIMITS): { name: 
   if (bytes.length > limits.zipBytes)
     throw new ImportLimitError(`This zip is larger than ${mb(limits.zipBytes)}, which is more than ATLAS can import at once.`);
   let total = 0;
+  let count = 0;
+  const maxFiles = limits.files ?? LIMITS.files;
   const tooBigFile = (name: string) =>
     new ImportLimitError(`“${name}” is larger than ${mb(limits.fileBytes)}, which is more than ATLAS can import.`);
   const tooBigTotal = () =>
@@ -31,6 +44,8 @@ export function readZip(bytes: Uint8Array, limits: ZipLimits = LIMITS): { name: 
   const entries = unzipSync(bytes, {
     filter(file) {
       if (file.name.endsWith('/')) return false;
+      if (++count > maxFiles)
+        throw new ImportLimitError(`This zip holds more than ${maxFiles.toLocaleString('en-US')} files, which is more than ATLAS can import at once.`);
       if (file.originalSize > limits.fileBytes) throw tooBigFile(file.name);
       total += file.originalSize;
       if (total > limits.totalBytes) throw tooBigTotal();

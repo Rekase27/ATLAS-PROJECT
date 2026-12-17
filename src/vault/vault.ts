@@ -24,6 +24,7 @@ export class NotAMarkdownNoteError extends Error {
 
 export const CANVAS_DIR = `${ATLAS_DIR}/canvas`;
 export const CANVAS_EXT = '.canvas';
+export const INDEX_CACHE_PATH = `${ATLAS_DIR}/index-cache.json`;
 
 export class NotACanvasError extends Error {
   constructor(path: string) {
@@ -46,11 +47,24 @@ function assertNotePath(path: string): string {
   return p;
 }
 
-/** Serializes writes to the same path across tabs/windows using the Web Locks API when present. */
+/** Tail of the queue per lock name, for runtimes without Web Locks (older Safari, tests). */
+const localQueues = new Map<string, Promise<unknown>>();
+
+/**
+ * Serializes writes to the same path: across tabs/windows with the Web Locks API when present, otherwise at least
+ * within this tab (a promise queue per name). Without the fallback, two restores of the same name raced.
+ */
 async function withLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
   const locks = (globalThis.navigator as Navigator | undefined)?.locks;
-  if (!locks) return fn();
-  return locks.request(`atlas:file:${path}`, fn) as Promise<T>;
+  if (locks) return locks.request(`atlas:file:${path}`, fn) as Promise<T>;
+  const prev = localQueues.get(path) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => undefined);
+  localQueues.set(path, tail);
+  void tail.then(() => {
+    if (localQueues.get(path) === tail) localQueues.delete(path);
+  });
+  return run;
 }
 
 function timestamp(d = new Date()): string {
@@ -165,6 +179,19 @@ export class Vault {
   }
 
   // ── Canvas layout files: same integrity rules as notes ─────────────────────
+
+  /** The disposable search-index cache (never exported, never a source of truth). */
+  async readIndexCache(): Promise<string | null> {
+    try {
+      return await this.storage.readText(INDEX_CACHE_PATH);
+    } catch {
+      return null;
+    }
+  }
+
+  async writeIndexCache(text: string): Promise<void> {
+    await this.storage.writeText(INDEX_CACHE_PATH, text);
+  }
 
   async listCanvases(): Promise<string[]> {
     const entries = await this.storage.list(CANVAS_DIR);

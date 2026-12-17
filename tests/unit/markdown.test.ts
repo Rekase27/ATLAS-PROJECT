@@ -96,3 +96,32 @@ describe('rewriteLinks', () => {
     expect(r.text).toBe('---\nx: "[[New]]"\n---\n[[New]] [[New#H|al]] ![[New]] `[[Old]]` [[Other]]');
   });
 });
+
+describe('renderNote safety (Milestone 10)', () => {
+  const r = (t: string) => renderNote(t, { resolve: () => null });
+  it('keeps links and tags inside alt text and titles as plain text, so they cannot close the attribute', () => {
+    expect(r('![[[a]]](x.png)')).toBe('<p><img src="x.png" alt="a" /></p>');
+    const html = r('[x](https://e.com "[[a]] #tag")');
+    expect(html).toContain('title="a #tag"');
+    expect(html).not.toContain('<a class="wikilink');
+  });
+  it('escapes raw HTML and drops unsafe URLs', () => {
+    expect(r('<script>alert(1)</script>')).not.toContain('<script');
+    expect(r('<img src=x onerror=alert(1)>')).not.toContain('<img');
+    expect(r('[x](javascript:alert(1))')).toContain('href=""');
+    expect(r('![x](data:image/svg+xml,abc)')).toContain('src=""');
+  });
+  it('escapes quotes in link targets', () => {
+    const html = r('[[a" onmouseover="x]]');
+    expect(html).not.toMatch(/\sonmouseover="/); // only the escaped form (&quot;) may appear, inside data-target
+    expect(html).toContain('data-target="a&quot; onmouseover=&quot;x"');
+  });
+});
+
+describe('frontmatter typed with iPad Smart Punctuation', () => {
+  it('reads curly-quoted values like straight-quoted ones', () => {
+    const { data } = parseFrontmatter('related: \u201c[[Roadmap]]\u201d\ntags: [\u2018atlas\u2019, \u201cipad\u201d]');
+    expect(data.related).toBe('[[Roadmap]]');
+    expect(data.tags).toEqual(['atlas', 'ipad']);
+  });
+});

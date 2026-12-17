@@ -164,6 +164,13 @@ describe('planImport / applyImport (merge)', () => {
     expect(readZip(bytes, { zipBytes: 1000, totalBytes: 500, fileBytes: 400 })).toHaveLength(1);
   });
 
+  it('refuses archives with too many files before unpacking them', () => {
+    const bytes = zip({ 'a.md': 'a', 'b.md': 'b', 'c.md': 'c' });
+    const limits = { zipBytes: 1000, totalBytes: 500, fileBytes: 400 };
+    expect(() => readZip(bytes, { ...limits, files: 2 })).toThrow(/more than 2 files/);
+    expect(readZip(bytes, { ...limits, files: 3 })).toHaveLength(3);
+  });
+
   it('treats an export of an empty vault as nothing to import', async () => {
     const { vault: src } = await vaultWith({});
     const { bytes } = await buildExport(src, NOW, 'test');

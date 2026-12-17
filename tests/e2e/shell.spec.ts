@@ -31,6 +31,7 @@ test('create, open, reject duplicate, trash, and persist across reload', async (
     await page.getByRole('button', { name: 'Cancel' }).click();
 
     await createNote(page, 'Second');
+    await expect(page.getByRole('heading', { level: 1, name: 'Second' })).toBeVisible(); // created before reloading
     await page.reload();
     await expect(tree.getByRole('button', { name: 'Second' })).toBeVisible();
     await tree.getByRole('button', { name: 'First idea' }).click();

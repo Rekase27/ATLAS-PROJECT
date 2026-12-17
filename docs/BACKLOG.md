@@ -19,9 +19,9 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Service worker: app-shell offline caching (verified offline reload in WebKit)
 - [x] Persistent-storage status and request button
 - [x] Architecture and backlog docs
-- [-] Linting (ESLint): not added, because it is a new dependency that hasn't been approved. Strict `tsc` is the current gate.
+- [-] Linting (ESLint): decided 2026-12-17 not to add for v1. Strict `tsc` plus CI is the gate; revisit if more people contribute.
 - [!] Verification on a real iPad (Safari and Home Screen install): needs your device
-- [ ] Older Safari without `createWritable` (pre-26): would need a Worker + sync-access-handle fallback. Decide whether to support it.
+- [-] Older Safari without `createWritable` (pre-26): decided 2026-12-17 not to support. ATLAS detects it and the How to fix help says to update iPadOS.
 
 ## Milestone 2: Application shell and design
 
@@ -54,11 +54,12 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Inspector: properties, tags, backlinks, outgoing links (unresolved marked), outline
 - [x] Rename / move with optional link updates (preview of affected notes, conflict-safe writes, author's link style kept)
 - [x] Link index derived from files; "Rebuild index" in Settings
-- [~] Index is held in memory and rebuilt on launch. IndexedDB persistence is deferred to the performance work in Milestone 7/10.
+- [x] Index is held in memory, cached in `.atlas/index-cache.json` for fast launches, and rebuilt from the files on every launch.
 - [-] Embeds render as links; transclusion and image display are deferred (needs an attachment design)
-- [-] Rich editor (syntax highlighting, live preview): textarea for MVP; CodeMirror would be a new dependency (ask first)
+- [-] Rich editor (syntax highlighting, live preview): decided 2026-12-17 to keep the textarea for v1. It works with Scribble, dictation and the iPad keyboard natively; CodeMirror would add weight and input risk on iPad. Revisit after real-device use.
 - [-] Folder create/rename/delete as standalone actions (notes can be moved into new folders via rename)
-- [ ] Real-iPad check: iOS smart punctuation may turn `"` into `“` in frontmatter; on-screen keyboard behaviour around the editor
+- [x] iOS Smart Punctuation: curly-quoted frontmatter values are read like straight ones (unit test)
+- [ ] Real-iPad check: on-screen keyboard behaviour around the editor
 
 ## Milestone 4: Search and knowledge navigation
 
@@ -70,10 +71,10 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Tag browser: all tags with counts → notes; clicking a #tag in preview opens it
 - [x] Unlinked mentions in the inspector: whole-word, case-insensitive, outside code/links/frontmatter
 - [x] Performance check (`npm run test:perf`, 2,000 notes / 4.1 MB, Codespace CPU): build 0.7 s, search 6 ms, mentions 5 ms, backlinks 2 ms, single-note update 1 ms
-- [ ] Intermittent e2e failure seen once (unlinked-mentions test, during a slow 1.3-min run); not reproduced in 38 later runs. Watch it
+- [x] Intermittent unlinked-mentions e2e failure: the test typed before the clicked note had loaded; it now waits for the note (3/3 passes)
 - [-] "Link this mention" action (would edit other notes; needs a confirmation design)
 - [-] Search filters/operators (path:, tag:, quotes), saved searches
-- [-] Persisting indexes in IndexedDB for faster launch on large vaults (launch currently re-reads every note)
+- [x] Faster launch on large vaults: index cache in `.atlas/` (Milestone 10 follow-up; OPFS file rather than IndexedDB, so it lives and is cleared with the vault)
 - [ ] Real-iPad check: ⌘O / ⇧⌘F may be taken by Safari; search speed on the device
 
 ## Milestone 5: Visual canvas
@@ -139,13 +140,23 @@ Design: `docs/superpowers/specs/2026-12-15-ipad-pwa-design.md`.
 - [x] File tree keyboard navigation (tree pattern, roving tabindex): ↑/↓, →/←, Home/End, Enter (e2e)
 - [x] ⌥⌘N and ⌥⌘O as alternates to ⌘N / ⌘O, which Safari tabs may keep; matched on the physical key because ⌥ changes the character (unit + e2e)
 - [x] Scribble: the editor is a plain textarea, which Scribble supports natively (no change)
-- [~] E2E for this milestone verified in Chromium only (WebKit couldn't be downloaded in the agent sandbox); run `npm run test:e2e` in the Codespace
+- [x] E2E in WebKit now runs in GitHub Actions on every pull request (`.github/workflows/ci.yml`)
 - [!] Real-device test pass: install flow and icon, standalone status bar colours, Split View sizes, Scribble in the editor, ⌘N / ⌥⌘N in Safari vs the installed app
 
 ## Milestone 10: Security, quality, release preparation
-- [ ] CSP review, dependency audit, threat model (AI and import paths)
-- [ ] Accessibility pass, performance budget with large vaults
-- [ ] Release checklist (deployment only with approval)
+Threat model: `docs/SECURITY.md`. Release checklist and performance budget: `docs/RELEASE.md`.
+- [x] CSP review (kept; `frame-ancestors` needs an HTTP header when hosted), `npm audit` 0 vulnerabilities, threat model for rendering, import and Ask Claude
+- [x] Fixed: a `[[link]]`/`#tag` inside an image's alt text or a link title closed the HTML attribute (unit tests)
+- [x] Fixed: zip imports limited to 20,000 files, checked before inflating (unit test)
+- [x] Performance budget at 5,000 notes, enforced in `npm run test:perf`; browser measurement `npm run test:perf:browser`
+- [x] Opening a 5,000-note vault: 11.2 s → 5.3 s (notes read 16 at a time)
+- [x] Accessibility: text contrast ≥ 4.5:1 (faint grey no longer used for text), names on every control, visible focus incl. the editor, rail and tree are single Tab stops with arrow keys (e2e)
+- [x] Release checklist; deployment only with approval
+- [x] Index cache (decided 2026-12-17, owner asked to proceed without further questions): `.atlas/index-cache.json`, opened at once, rebuilt from the files in the background, edits replayed; never exported. 5,000 notes: 5.3 s → 1.2 s (unit + e2e)
+- [x] Fixed: two restores of the same name at once could fail where the Web Locks API is missing; writes now queue within the tab as a fallback (unit test, all 200 unit tests pass)
+- [x] CI: GitHub Actions runs audit, build, unit, performance budget and WebKit e2e on every pull request and on main (first WebKit run: 73/73 on rerun)
+- [ ] Watch: in WebKit CI, reading a just-renamed note once returned nothing for a moment (rename e2e, 1 of 2 runs; the test now polls). If it shows up again or on the iPad, look at OPFS reads during concurrent writes
+- [!] Real-device checks: VoiceOver pass and the iPad list in `docs/RELEASE.md`
 
 ## Deferred (after MVP)
 - Plugins, publishing, collaboration, native iCloud sync, version history

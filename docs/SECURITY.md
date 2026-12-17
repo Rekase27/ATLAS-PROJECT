@@ -1,0 +1,52 @@
+# ATLAS security review and threat model
+
+Milestone 10, 2026-12-16. Scope: the web app as built on `main` (Milestones 1–9). Re-run this review when a
+milestone adds a network request, a new import format, or HTML rendering of anything new.
+
+## What ATLAS protects
+
+- **Notes and canvases** in the browser's private file storage (OPFS) for this site. Nothing is sent anywhere by ATLAS.
+- **The person's control over changes**: nothing from outside (an import, a pasted Claude reply) changes a note without
+  a preview and an explicit action, and the previous version is kept (Trash copy or conflict copy).
+
+## Trust boundaries
+
+| Input | Comes from | Handled by |
+| --- | --- | --- |
+| Note text | The person, or files imported from a zip | `renderNote` (Markdown → HTML), the index, the graph |
+| Backup zip | Any file the person picks | `readZip` → `planImport` → preview → `applyImport` |
+| Claude's reply | Pasted by the person | `extractReply` → diff preview → `applyReply` |
+| Outgoing Ask Claude message | Notes the person picks | Copied to the clipboard and/or opened in the Claude app; no request from ATLAS |
+
+## Findings
+
+| # | Area | Finding | Status |
+| --- | --- | --- | --- |
+| 1 | Rendering | A `[[link]]` or `#tag` written inside an image's alt text or a link title was inserted as an element **inside the HTML attribute**, closing it early. The CSP blocks inline handlers, so no script could run, but the markup was wrong and the safety rested on one layer. | **Fixed**: placeholders inside a tag now become escaped plain text. Unit tests in `markdown.test.ts`. |
+| 2 | Import | Size limits existed (zip 200 MB, unpacked 500 MB, 20 MB per file, checked before inflating), but not the number of files: a zip of a million tiny files would freeze the preview. | **Fixed**: 20,000-file limit, checked from the central directory before inflating. Unit test. |
+| 3 | Import | Path traversal (`../`, absolute paths, backslashes, reserved `.atlas`/`.trash`) | Already safe: `normalizePath` refuses them; such entries are listed as skipped. |
+| 4 | Import | Overwrites | Already safe: import never overwrites; differing files become dated copies. |
+| 5 | Rendering | Raw HTML, `javascript:` and `data:` URLs | Already safe: micromark escapes HTML and keeps only safe protocols; regression tests added. |
+| 6 | Ask Claude | Data leaving the device | By design, only what the person selects, shown before it's copied. ATLAS makes no network request (`connect-src 'self'`). |
+| 7 | Ask Claude | A malicious or mistaken reply (prompt injection through a note's own text) | Contained: the reply is shown as a line diff; Apply needs a tap; the previous text goes to the Trash; stale notes are refused. The reply is never rendered as HTML outside the Markdown renderer. |
+| 8 | Dependencies | `npm audit`: **0 vulnerabilities** (2026-12-16). 7 runtime packages: react, react-dom, micromark (+gfm), minisearch, fflate, d3-force. | Re-run before each release. |
+| 9 | Service worker | Caches only same-origin GET requests for the app shell and build assets; never vault data. | Already safe. |
+| 10 | CSP | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. `'unsafe-inline'` for styles is needed by React `style` attributes and the launch-colour `<style>`; scripts stay same-origin only. | Kept. |
+| 11 | Hosting | A `<meta>` CSP **cannot** set `frame-ancestors`, so another site could frame ATLAS (clickjacking) until the host sends headers. | **Release blocker for hosting**: see `docs/RELEASE.md` (headers). |
+
+## Residual risks (accepted for now)
+
+- **Safari may clear site data** after weeks without use, and an address change (new Codespace, new host) starts an
+  empty vault. Mitigations: install guide, persistent-storage request, backup reminder. The real fix is a stable
+  host plus regular exports.
+- **Anyone with the unlocked iPad** can read the notes. ATLAS has no app lock or encryption at rest beyond the
+  device's own. Out of scope for the MVP.
+- **Inline styles**: a CSS injection could restyle the page, but cannot run script or send data
+  (`connect-src 'self'`, `img-src` has no remote hosts).
+
+## How to re-check
+
+```
+npm audit
+npx vitest run tests/unit/markdown.test.ts tests/unit/backup-import.test.ts
+```

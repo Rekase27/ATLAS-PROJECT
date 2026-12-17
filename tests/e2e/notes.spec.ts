@@ -101,7 +101,8 @@ test('rename updates links in other notes after confirmation', async ({ browser,
     await expect(page.locator('#note-title').filter({ hasText: 'Final' })).toBeVisible();
     expect(await readFile(page, 'Index.md')).toBe('Links: [[Final]], [[Final#Intro|intro]], `[[Draft]]`');
     expect(await readFile(page, 'Draft.md')).toBeNull();
-    expect(await readFile(page, 'Essays/Final.md')).toBe('# Draft\n');
+    // Polled: in WebKit a read can miss a file for a moment while the app is still writing other files (seen once in CI).
+    await expect.poll(() => readFile(page, 'Essays/Final.md')).toBe('# Draft\n');
   });
 });
 

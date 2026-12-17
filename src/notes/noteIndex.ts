@@ -48,15 +48,21 @@ export interface ResolvedLink {
   embed: boolean;
 }
 
+/** Version of the on-disk index cache format; bump it whenever IndexedNote or parsing changes. */
+const CACHE_VERSION = 1;
+
 /**
  * Derived, disposable index of all notes: links, backlinks, tags, headings.
  * Always rebuildable from the Markdown files (build) and updated per note (update/remove).
- * Kept in memory for now; persistence to IndexedDB is a later performance task.
+ * A copy is cached in `.atlas/index-cache.json` so a large vault opens at once; the cache is only ever a head start,
+ * replaced by a fresh build from the files on every launch (see App).
  */
 export class NoteIndex {
   private notes = new Map<string, IndexedNote>();
   private resolverCache: LinkResolver | null = null;
   private search = newSearch();
+  /** Paths changed through update/remove since startJournal(): replayed onto a fresh build that replaces this index. */
+  private journal: Set<string> | null = null;
 
   private toDoc(n: IndexedNote): SearchDoc {
     return { id: n.path, title: noteTitle(n.path), path: n.path, tags: n.parsed.tags.join(' '), body: searchableText(n.content) };
@@ -69,15 +75,32 @@ export class NoteIndex {
     this.search.add(this.toDoc(entry));
   }
 
-  static async build(vault: Vault): Promise<NoteIndex> {
+  /**
+   * Reads every note and indexes it. Reads run 16 at a time: OPFS file access and hashing are asynchronous, and
+   * one-at-a-time reads made opening a 5000-note vault take about 11 s (Milestone 10 budget: docs/RELEASE.md).
+   * Notes are indexed in path order, as before.
+   */
+  static async build(vault: Vault, concurrency = 16): Promise<NoteIndex> {
     const index = new NoteIndex();
-    for (const path of await vault.listNotes()) {
-      try {
-        const snap = await vault.read(path);
-        index.put(path, snap.content, snap.hash);
-      } catch (e) {
-        console.warn(`Index: could not read ${path}`, e);
+    const paths = await vault.listNotes();
+    const snaps: (Awaited<ReturnType<Vault['read']>> | null)[] = new Array(paths.length).fill(null);
+    let next = 0;
+    const worker = async () => {
+      while (next < paths.length) {
+        const i = next++;
+        const path = paths[i]!;
+        try {
+          snaps[i] = await vault.read(path);
+        } catch (e) {
+          console.warn(`Index: could not read ${path}`, e);
+        }
       }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, paths.length) }, worker));
+    for (const [i, snap] of snaps.entries()) {
+      if (snap) index.put(paths[i]!, snap.content, snap.hash);
+      // Indexing is synchronous work; yield now and then so a background rebuild never freezes typing or scrolling.
+      if (i % 250 === 249) await new Promise((r) => setTimeout(r, 0));
     }
     return index;
   }
@@ -86,6 +109,51 @@ export class NoteIndex {
     const index = new NoteIndex();
     for (const e of entries) index.put(e.path, e.content, '');
     return index;
+  }
+
+  /** Serialized for `.atlas/index-cache.json`: the note text and hash per path; parsing is redone on load. */
+  toCache(): string {
+    return JSON.stringify({ v: CACHE_VERSION, notes: [...this.notes.values()].map((n) => [n.path, n.hash, n.content]) });
+  }
+
+  /** An index from a cache file, or null if the file is missing, damaged or from another format version. */
+  static fromCache(text: string | null): NoteIndex | null {
+    if (!text) return null;
+    try {
+      const data = JSON.parse(text) as { v?: unknown; notes?: unknown };
+      if (data.v !== CACHE_VERSION || !Array.isArray(data.notes)) return null;
+      const index = new NoteIndex();
+      for (const row of data.notes) {
+        if (!Array.isArray(row) || row.length !== 3 || !row.every((x) => typeof x === 'string')) return null;
+        index.put(row[0] as string, row[2] as string, row[1] as string);
+      }
+      return index;
+    } catch {
+      return null;
+    }
+  }
+
+  startJournal(): void {
+    this.journal = new Set();
+  }
+
+  /** Paths changed since the last call (or since startJournal); journaling continues. */
+  takeJournal(): string[] {
+    const paths = [...(this.journal ?? [])];
+    if (this.journal) this.journal = new Set();
+    return paths;
+  }
+
+  /** Re-reads the given notes from the vault (or drops them if gone), e.g. edits made while this index was built. */
+  async refresh(vault: Vault, paths: string[]): Promise<void> {
+    for (const path of paths) {
+      try {
+        const snap = await vault.read(path);
+        this.update(path, snap.content, snap.hash);
+      } catch {
+        this.remove(path);
+      }
+    }
   }
 
   get paths(): string[] {
@@ -101,12 +169,14 @@ export class NoteIndex {
   }
 
   update(path: string, content: string, hash = ''): void {
+    this.journal?.add(path);
     const isNew = !this.notes.has(path);
     this.put(path, content, hash);
     if (isNew) this.resolverCache = null;
   }
 
   remove(path: string): void {
+    this.journal?.add(path);
     if (this.notes.delete(path)) {
       this.resolverCache = null;
       if (this.search.has(path)) this.search.discard(path);
