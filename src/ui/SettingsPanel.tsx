@@ -131,7 +131,13 @@ export function SettingsPanel({
         {report && (
           <dl className="props">
             <dt>Local file storage (OPFS)</dt>
-            <dd data-testid="opfs">{report.opfs.available ? 'Available' : `Unavailable — ${report.opfs.reason}`}</dd>
+            <dd data-testid="opfs">
+              {report.opfs.available
+                ? report.opfs.mode === 'worker'
+                  ? 'Available (compatibility mode for this Safari)'
+                  : 'Available'
+                : `Unavailable — ${report.opfs.reason}`}
+            </dd>
             <dt>Cross-tab write locks</dt>
             <dd>{report.webLocks ? 'Available' : 'Unavailable'}</dd>
           </dl>

@@ -101,3 +101,34 @@ test('sidebar rail: one Tab stop, arrow keys switch views', async ({ browser, ba
     await expect(rail.getByRole('tab', { name: 'Files' })).toBeFocused();
   });
 });
+
+// Safari before 26 has OPFS but no createWritable on the main thread (seen on the owner's iPad, 2026-12-18).
+test('Safari without createWritable: notes are saved through the worker fallback', async ({ browser, baseURL }) => {
+  await withPersistentContext(browser, baseURL!, async (ctx) => {
+    await ctx.addInitScript(() => {
+      delete (FileSystemFileHandle.prototype as unknown as Record<string, unknown>).createWritable;
+    });
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByTestId('temp-banner')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'New note' }).first().click();
+    await page.getByLabel(/^Name/).fill('Projects/Kept');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await page.getByLabel('Note text').fill('# Kept\n\nWritten without createWritable.');
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    // Overwrite with shorter text: the tail must be cut.
+    await page.getByLabel('Note text').fill('short');
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+
+    await page.reload();
+    await page.getByRole('tree').getByRole('button', { name: 'Kept' }).click();
+    await expect(page.getByLabel('Note text')).toHaveValue('short');
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByTestId('opfs')).toContainText('compatibility mode');
+    await page.getByRole('button', { name: 'Run self-check' }).click();
+    await expect(page.getByTestId('selfcheck-result')).toHaveText(/^PASS/, { timeout: 15000 });
+  });
+});

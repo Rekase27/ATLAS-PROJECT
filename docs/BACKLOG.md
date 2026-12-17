@@ -21,7 +21,7 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Architecture and backlog docs
 - [-] Linting (ESLint): decided 2026-12-17 not to add for v1. Strict `tsc` plus CI is the gate; revisit if more people contribute.
 - [!] Verification on a real iPad (Safari and Home Screen install): needs your device
-- [-] Older Safari without `createWritable` (pre-26): decided 2026-12-17 not to support. ATLAS detects it and the How to fix help says to update iPadOS.
+- [x] Older Safari without `createWritable`: **reversed 2026-12-18** after the owner's iPad turned out to be one of them. Writes go through a dedicated worker with a sync access handle (`src/storage/opfsWorker.ts`), chosen by a write/read-back probe; Settings shows "compatibility mode" (e2e with createWritable removed)
 
 ## Milestone 2: Application shell and design
 
