@@ -1,6 +1,8 @@
 // ATLAS service worker — app-shell caching only. It never caches or touches vault data.
-const CACHE = 'atlas-shell-v2'; // v2: redesign colours in the manifest
-const PRECACHE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
+const CACHE = 'atlas-shell-v3'; // v3: works under any base path (GitHub Pages serves ATLAS from /ATLAS-PROJECT/)
+// The folder this worker is served from: '/' locally, '/ATLAS-PROJECT/' on GitHub Pages.
+const BASE = new URL('./', self.location).pathname;
+const PRECACHE = ['', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'].map((p) => BASE + p);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)));
@@ -22,10 +24,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) caches.open(CACHE).then((c) => c.put('/', res.clone()));
+          if (res.ok) caches.open(CACHE).then((c) => c.put(BASE, res.clone()));
           return res;
         })
-        .catch(() => caches.match('/').then((r) => r || Response.error())),
+        .catch(() => caches.match(BASE).then((r) => r || Response.error())),
     );
     return;
   }
@@ -36,7 +38,7 @@ self.addEventListener('fetch', (event) => {
       (hit) =>
         hit ||
         fetch(req).then((res) => {
-          if (res.ok && url.pathname.startsWith('/assets/')) {
+          if (res.ok && url.pathname.startsWith(`${BASE}assets/`)) {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put(req, copy));
           }

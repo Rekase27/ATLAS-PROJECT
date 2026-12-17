@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # never cancel a deploy from main
 
 jobs:
   test:
@@ -37,3 +37,36 @@ jobs:
           name: playwright-results
           path: test-results/
           retention-days: 7
+
+  # Publishes the app (never anyone's notes: those live in each browser's own storage) to GitHub Pages,
+  # only from main and only after every check above has passed.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          ATLAS_BASE: /ATLAS-PROJECT/
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true # turns Pages on (source: GitHub Actions) the first time
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
