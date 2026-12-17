@@ -67,3 +67,17 @@ cache is never exported and is never the source of truth. Without it, opening is
 
 - [ ] Open the installed app once; check Settings → This device (OPFS available, persistent storage, Home Screen: Yes).
 - [ ] Note the released commit in `docs/BACKLOG.md`.
+
+## Hosting: GitHub Pages (chosen 2026-12-17)
+
+- Address: **https://rekase27.github.io/ATLAS-PROJECT/**, a stable address, so the vault stays put between releases.
+- Deployed by `.github/workflows/ci.yml` (job `deploy`) on every push to `main`, **only after** audit, build, unit,
+  performance and WebKit e2e pass. The build uses `ATLAS_BASE=/ATLAS-PROJECT/`; locally and in the Codespace the app still runs at `/`.
+- Pages serves only the app. Notes never leave the iPad: they stay in that browser's storage for that address.
+- **Limits of Pages:** it can't send custom headers, so `frame-ancestors` (anti-framing), `nosniff` and the
+  Referrer-Policy header from section 5 are not set; the `<meta>` CSP still applies. Acceptable for personal use; move
+  to a host with headers (e.g. Cloudflare Pages) before sharing ATLAS widely.
+- Every Pages site of the same GitHub account shares the address `rekase27.github.io`, and with it browser storage.
+  Don't host another app there that also writes a `vault` folder.
+- Notes kept in the Codespace address don't move automatically: Export there, Import here.
+- Rollback: revert the commit on `main` (the next deploy republishes the previous app), or re-run an older successful `deploy` job.
