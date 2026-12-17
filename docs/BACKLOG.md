@@ -154,7 +154,8 @@ Threat model: `docs/SECURITY.md`. Release checklist and performance budget: `doc
 - [x] Release checklist; deployment only with approval
 - [x] Index cache (decided 2026-12-17, owner asked to proceed without further questions): `.atlas/index-cache.json`, opened at once, rebuilt from the files in the background, edits replayed; never exported. 5,000 notes: 5.3 s → 1.2 s (unit + e2e)
 - [x] Fixed: two restores of the same name at once could fail where the Web Locks API is missing; writes now queue within the tab as a fallback (unit test, all 200 unit tests pass)
-- [x] CI: GitHub Actions runs audit, build, unit, performance budget and WebKit e2e on every pull request and on main
+- [x] CI: GitHub Actions runs audit, build, unit, performance budget and WebKit e2e on every pull request and on main (first WebKit run: 73/73 on rerun)
+- [ ] Watch: in WebKit CI, reading a just-renamed note once returned nothing for a moment (rename e2e, 1 of 2 runs; the test now polls). If it shows up again or on the iPad, look at OPFS reads during concurrent writes
 - [!] Real-device checks: VoiceOver pass and the iPad list in `docs/RELEASE.md`
 
 ## Deferred (after MVP)
