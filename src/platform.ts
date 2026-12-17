@@ -1,7 +1,7 @@
 import { probeOpfs } from './storage/opfs';
 
 export interface PlatformReport {
-  opfs: { available: boolean; reason?: string };
+  opfs: { available: boolean; reason?: string; mode?: 'stream' | 'worker' };
   persisted: boolean | null; // null = API unavailable
   standalone: boolean; // launched from the Home Screen
   quota: { usage: number; quota: number } | null;

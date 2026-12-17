@@ -4,17 +4,23 @@ import { FileExistsError, FileNotFoundError, type FileEntry, type FileStat, type
 /**
  * Origin Private File System adapter. Notes are stored as real .md files.
  *
- * Atomicity: FileSystemWritableFileStream writes to a swap file and only replaces the
- * target when close() succeeds, so a crash mid-write leaves the previous content intact.
- *
- * Limitation: requires FileSystemFileHandle.createWritable (Safari 26+ / Chromium).
- * Older Safari only offers sync access handles inside workers — not supported yet.
+ * Two ways to write, chosen once by probeOpfs():
+ * - 'stream': FileSystemWritableFileStream (Safari 26+, Chromium). It writes to a swap file and replaces the target
+ *   only when close() succeeds, so a crash mid-write leaves the previous content intact.
+ * - 'worker': older Safari has OPFS but no createWritable on the main thread. Writes then go through a dedicated
+ *   worker with a sync access handle (opfsWorker.ts), which overwrites in place and cuts the tail last, so the file is
+ *   never empty mid-write. Reads, listing and deletes work the same in both modes.
  */
+export type WriteMode = 'stream' | 'worker';
+let writeMode: WriteMode | null = null;
+
+const hasCreateWritable = () => typeof FileSystemFileHandle !== 'undefined' && 'createWritable' in FileSystemFileHandle.prototype;
+
 export function opfsSupport(): { available: boolean; reason?: string } {
   if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
     return { available: false, reason: 'navigator.storage.getDirectory is unavailable' };
   }
-  if (typeof FileSystemFileHandle === 'undefined' || !('createWritable' in FileSystemFileHandle.prototype)) {
+  if (!hasCreateWritable() && typeof Worker === 'undefined') {
     return { available: false, reason: 'FileSystemFileHandle.createWritable is unavailable' };
   }
   return { available: true };
@@ -22,18 +28,67 @@ export function opfsSupport(): { available: boolean; reason?: string } {
 
 /**
  * Feature detection is not enough: Safari Private Browsing (and WebKit ephemeral sessions)
- * expose the API but getDirectory() rejects. This actually opens the OPFS root.
+ * expose the API but getDirectory() rejects. This actually opens the OPFS root, and without createWritable it
+ * proves the worker can write by writing, reading back and removing a scratch file.
  */
-export async function probeOpfs(): Promise<{ available: boolean; reason?: string }> {
+export async function probeOpfs(): Promise<{ available: boolean; reason?: string; mode?: WriteMode }> {
   const support = opfsSupport();
   if (!support.available) return support;
+  let origin: FileSystemDirectoryHandle;
   try {
-    await navigator.storage.getDirectory();
-    return { available: true };
+    origin = await navigator.storage.getDirectory();
   } catch (e) {
     const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
     return { available: false, reason: `storage is blocked (private browsing?) — ${msg}` };
   }
+  if (hasCreateWritable()) {
+    writeMode = 'stream';
+    return { available: true, mode: 'stream' };
+  }
+  try {
+    const probeDir = 'atlas-write-probe';
+    const text = `probe ${Date.now()}`;
+    await workerWrite(probeDir, 'probe.txt', text);
+    const dir = await origin.getDirectoryHandle(probeDir);
+    const back = await (await (await dir.getFileHandle('probe.txt')).getFile()).text();
+    await origin.removeEntry(probeDir, { recursive: true }).catch(() => undefined);
+    if (back !== text) throw new Error('read-back did not match');
+    writeMode = 'worker';
+    return { available: true, mode: 'worker' };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { available: false, reason: `FileSystemFileHandle.createWritable is unavailable, and the worker fallback failed (${msg})` };
+  }
+}
+
+let worker: Worker | null = null;
+let nextId = 1;
+const pending = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
+
+function getWorker(): Worker {
+  if (worker) return worker;
+  worker = new Worker(new URL('./opfsWorker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; error?: string }>) => {
+    const p = pending.get(e.data.id);
+    if (!p) return;
+    pending.delete(e.data.id);
+    if (e.data.ok) p.resolve();
+    else p.reject(new Error(e.data.error ?? 'write failed'));
+  };
+  worker.onerror = (e) => {
+    for (const p of pending.values()) p.reject(new Error(`storage worker failed: ${e.message}`));
+    pending.clear();
+    worker = null;
+  };
+  return worker;
+}
+
+function workerWrite(vault: string, path: string, text: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    getWorker().postMessage({ id, vault, path, text });
+  });
 }
 
 function isNotFound(e: unknown): boolean {
@@ -50,7 +105,7 @@ export class OpfsStorage implements StorageAdapter {
 
   /** Opens (creating if needed) a vault directory inside OPFS. */
   static async open(vaultName = 'vault'): Promise<OpfsStorage> {
-    const support = opfsSupport();
+    const support = writeMode ? { available: true } : await probeOpfs();
     if (!support.available) throw new Error(`OPFS not supported: ${support.reason}`);
     const origin = await navigator.storage.getDirectory();
     const name = normalizePath(vaultName);
@@ -82,6 +137,10 @@ export class OpfsStorage implements StorageAdapter {
   }
 
   async writeText(path: string, content: string): Promise<void> {
+    if (writeMode === 'worker') {
+      await this.fileHandle(path, true); // same path checks and parent folders as the stream mode
+      return workerWrite(this.vaultName, normalizePath(path), content);
+    }
     const handle = await this.fileHandle(path, true);
     const writable = await handle.createWritable({ keepExistingData: false });
     try {
