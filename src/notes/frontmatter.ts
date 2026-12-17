@@ -34,6 +34,8 @@ export function splitFrontmatter(text: string): SplitNote {
 function unquote(v: string): string {
   const t = v.trim();
   if (t.length >= 2 && ((t[0] === '"' && t.endsWith('"')) || (t[0] === "'" && t.endsWith("'")))) return t.slice(1, -1);
+  // The iPad keyboard's Smart Punctuation turns typed quotes into curly ones: accept those pairs too.
+  if (t.length >= 2 && ((t[0] === '\u201c' && t.endsWith('\u201d')) || (t[0] === '\u2018' && t.endsWith('\u2019')))) return t.slice(1, -1);
   return t;
 }
 

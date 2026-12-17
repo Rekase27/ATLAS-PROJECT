@@ -97,6 +97,9 @@ test('unlinked mentions appear in the inspector and disappear once linked', asyn
     await expect(mentions.locator('mark')).toHaveText('zettelkasten');
 
     await mentions.getByRole('button', { name: 'Journal' }).click();
+    // Wait until Journal is actually loaded, or the text would go into the previous note's editor.
+    await expect(title(page)).toHaveText('Journal');
+    await expect(page.getByLabel('Note text')).toHaveValue('Today I read about zettelkasten again.');
     await page.getByLabel('Note text').fill('Today I read about [[Zettelkasten]] again.');
     await expect(page.getByTestId('save-status')).toHaveText('Saved', { timeout: 5000 });
     await page.getByTestId('outgoing').getByRole('button', { name: 'Zettelkasten' }).click();

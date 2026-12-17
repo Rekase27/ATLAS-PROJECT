@@ -18,10 +18,31 @@ await p.evaluate(async (N) => {
     await w.write(`# Note ${i}\n\n${body}\n\nSee [[Note ${(i + 1) % N}]] #topic${i % 30}\n`); await w.close();
   }
 }, N);
+// First open: the cache from the empty first visit is shown at once, so the tree appears quickly, but search waits for
+// the fresh build that reads every note; it also writes .atlas/index-cache.json once the index is built.
 const t0 = Date.now();
 await p.reload();
 await p.getByRole('tree', { name: 'Notes' }).getByRole('treeitem').first().waitFor({ timeout: 120000 });
 const openMs = Date.now() - t0;
+const cacheSize = () =>
+  p.evaluate(async () => {
+    try {
+      const atlas = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('vault')).getDirectoryHandle('.atlas');
+      return (await (await atlas.getFileHandle('index-cache.json')).getFile()).size;
+    } catch {
+      return 0;
+    }
+  });
+// Wait for the full cache, not the empty one from the first visit.
+for (const until = Date.now() + 120000; (await cacheSize()) < N * 1000; ) {
+  if (Date.now() > until) throw new Error('index cache was not written');
+  await p.waitForTimeout(500);
+}
+// Later opens start from the cache.
+const t3 = Date.now();
+await p.reload();
+await p.getByRole('tree', { name: 'Notes' }).getByRole('treeitem').first().waitFor({ timeout: 120000 });
+const cachedOpenMs = Date.now() - t3;
 await p.getByRole('tab', { name: 'Search' }).click();
 const t1 = Date.now();
 await p.getByRole('searchbox').first().fill('river mountain');
@@ -35,5 +56,5 @@ const graphMs = Date.now() - t2;
 await p.waitForTimeout(3000);
 const fps = await p.evaluate(() => new Promise((res) => { let n = 0; const s = performance.now(); const f = () => { n++; if (performance.now() - s < 2000) requestAnimationFrame(f); else res(Math.round(n / 2)); }; requestAnimationFrame(f); }));
 
-console.log(JSON.stringify({ notes: N, openMs, searchMs, graphOpenMs: graphMs, graphFpsAfter3s: fps }));
+console.log(JSON.stringify({ notes: N, firstOpenMs: openMs, cachedOpenMs, searchMs, graphOpenMs: graphMs, graphFpsAfter3s: fps }));
 await b.close();

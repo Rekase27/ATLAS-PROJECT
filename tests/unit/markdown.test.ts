@@ -117,3 +117,11 @@ describe('renderNote safety (Milestone 10)', () => {
     expect(html).toContain('data-target="a&quot; onmouseover=&quot;x"');
   });
 });
+
+describe('frontmatter typed with iPad Smart Punctuation', () => {
+  it('reads curly-quoted values like straight-quoted ones', () => {
+    const { data } = parseFrontmatter('related: \u201c[[Roadmap]]\u201d\ntags: [\u2018atlas\u2019, \u201cipad\u201d]');
+    expect(data.related).toBe('[[Roadmap]]');
+    expect(data.tags).toEqual(['atlas', 'ipad']);
+  });
+});

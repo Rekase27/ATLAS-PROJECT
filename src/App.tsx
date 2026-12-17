@@ -134,17 +134,50 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  /** Bumped by every explicit rebuild, so a slower background build from launch never replaces a newer index. */
+  const indexGen = useRef(0);
   const rebuildIndex = useCallback(async () => {
     if (!vault) return 0;
+    indexGen.current++;
     const built = await NoteIndex.build(vault);
     setIndex(built);
     setIndexVersion((v) => v + 1);
+    void vault.writeIndexCache(built.toCache()).catch(() => null);
     return built.paths.length;
   }, [vault]);
 
+  // Opening: show the cached index at once (a 5000-note vault otherwise waits ~5 s for every file to be read),
+  // then build a fresh one from the files in the background and swap it in. Edits made in between are replayed.
   useEffect(() => {
-    void rebuildIndex();
-  }, [rebuildIndex]);
+    if (!vault) return;
+    let cancelled = false;
+    const gen = indexGen.current;
+    void (async () => {
+      const cached = NoteIndex.fromCache(await vault.readIndexCache());
+      if (cancelled) return;
+      if (cached) {
+        cached.startJournal();
+        performance.mark('atlas:index-cached'); // read by tests/perf/large-vault.mjs
+        setIndex(cached);
+        setIndexVersion((v) => v + 1);
+      }
+      const fresh = await NoteIndex.build(vault);
+      if (cancelled || gen !== indexGen.current) return;
+      if (cached) {
+        for (let pending = cached.takeJournal(); pending.length > 0; pending = cached.takeJournal()) {
+          await fresh.refresh(vault, pending);
+          if (cancelled || gen !== indexGen.current) return;
+        }
+      }
+      performance.mark('atlas:index-fresh');
+      setIndex(fresh);
+      setIndexVersion((v) => v + 1);
+      void vault.writeIndexCache(fresh.toCache()).catch(() => null);
+    })().catch((e) => console.warn('Index: could not open', e));
+    return () => {
+      cancelled = true;
+    };
+  }, [vault]);
 
   const refreshTrash = useCallback(async () => {
     if (!vault) return;

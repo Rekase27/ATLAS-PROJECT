@@ -6,8 +6,8 @@ anything. Work through it on the commit you mean to release.
 ## 1. Code and tests
 
 - [ ] `npm ci && npm run build`: the typecheck and the production build pass.
-- [ ] `npm test`: unit tests pass. Known failure to fix or accept first: `trash.test.ts` concurrent restores of the same name.
-- [ ] `npm run test:e2e`: **WebKit** (Safari's engine) on the iPad Pro 11 profile. Chromium runs don't count for release.
+- [ ] `npm test`: unit tests pass (all 200 on 2026-12-17).
+- [ ] `npm run test:e2e`: **WebKit** (Safari's engine) on the iPad Pro 11 profile, run by CI on every pull request (`.github/workflows/ci.yml`). Chromium runs don't count for release.
 - [ ] `npm audit`: no high or critical issues (0 on 2026-12-16).
 - [ ] `npm run test:perf`: budgets below hold.
 
@@ -25,12 +25,15 @@ Budgets are about 2x the measurement. `tests/unit/index.perf.test.ts` enforces t
 | Build the graph (5,080 nodes, 25,000 edges) | 46 ms | 300 ms |
 | File tree | 10 ms | 50 ms |
 | Export / import plan / import / vault check | 1.0 / 0.1 / 0.3 / 1.3 s | 5 s each |
-| **Open the vault in the browser** (Chromium, `npm run test:perf:browser`) | **5.3 s** (was 11.2 s before Milestone 10) | 6 s |
+| **Open the vault in the browser**, later launches (index cache; Chromium, `npm run test:perf:browser`) | **1.2 s**, search usable at once | 2 s |
+| Open the vault, no usable cache (first launch, or after an update of the cache format) | 5.3 s (was 11.2 s before Milestone 10) | 6 s |
 | Search results on screen (browser) | 77 ms | 200 ms |
 | Open the graph view (browser) | 0.5 s; about 26 fps while it settles | 1 s |
 
-Opening is now limited by reading 5,000 files from storage (about 2 s) plus indexing. Going faster needs an index
-cache on disk, a design decision that is proposed in the backlog but not made.
+Later launches start from `.atlas/index-cache.json` (the note text and hashes, about the size of the notes), then
+rebuild from the files in the background and swap the result in; edits made in the meantime are replayed. The
+cache is never exported and is never the source of truth. Without it, opening is limited by reading every file
+(about 2 s for 5,000) plus indexing.
 
 ## 3. Accessibility
 
