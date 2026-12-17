@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 interface DialogProps {
   title: string;
@@ -57,14 +57,19 @@ export function PromptDialog(props: {
 }) {
   const [value, setValue] = useState(props.initial ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (props.open) setValue(props.initial ?? '');
-  }, [props.open, props.initial]);
-  // A suggested name (e.g. "Untitled") is selected so typing simply replaces it.
-  useEffect(() => {
+  // Set the suggested name (e.g. "Untitled") and select it before the dialog is painted, so typing always replaces it.
+  // Only when the dialog opens: a later change of the suggestion must never reset what the person is typing.
+  const initialRef = useRef(props.initial);
+  initialRef.current = props.initial;
+  useLayoutEffect(() => {
     if (!props.open) return;
-    const t = setTimeout(() => inputRef.current?.select(), 0);
-    return () => clearTimeout(t);
+    const v = initialRef.current ?? '';
+    setValue(v);
+    const input = inputRef.current;
+    if (input) {
+      input.value = v;
+      input.select();
+    }
   }, [props.open]);
   return (
     <Dialog title={props.title} open={props.open} onClose={props.onClose}>
