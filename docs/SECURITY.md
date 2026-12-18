@@ -17,6 +17,7 @@ milestone adds a network request, a new import format, or HTML rendering of anyt
 | Backup zip | Any file the person picks | `readZip` → `planImport` → preview → `applyImport` |
 | Claude's reply | Pasted by the person | `extractReply` → diff preview → `applyReply` |
 | Outgoing Ask Claude message | Notes the person picks | Copied to the clipboard and/or opened in the Claude app; no request from ATLAS |
+| GitHub sync (opt-in) | The owner's private repository, written by ATLAS and by Claude | `src/sync/`: three-way merge, conflict copies, remote deletions go to the Trash |
 
 ## Findings
 
@@ -50,3 +51,19 @@ milestone adds a network request, a new import format, or HTML rendering of anyt
 npm audit
 npx vitest run tests/unit/markdown.test.ts tests/unit/backup-import.test.ts
 ```
+
+## GitHub sync (added 2026-12-18, opt-in)
+
+The owner asked for ATLAS to be Claude's second brain, which means notes leave the device by design when sync is on.
+
+- **Where notes go:** only to the repository the owner connects. ATLAS **refuses public repositories** and tokens without write access.
+- **Network:** `connect-src` now allows `https://api.github.com` (and nothing else). The token is sent only there, as a Bearer header.
+- **The token** is a fine-grained GitHub token the owner limits to that one repository ("Contents: Read and write"). It is
+  stored in the vault's reserved `.atlas/sync.json`: never exported, never uploaded (sync skips `.atlas/` except canvases),
+  removed by Disconnect. Anyone with the unlocked iPad could read it; the token's one-repository scope limits the damage,
+  and it can be revoked on GitHub at any time.
+- **Changes coming in** (from Claude or any other writer) never overwrite silently: if a note changed on both sides, both
+  versions are kept; a note deleted in the repository goes to the Trash, so it can be restored.
+- **What Claude is told** about the vault is in `CLAUDE.md`, created on first connect and synced like any note.
+- Residual risk: whoever can write to the repository can change notes (that's the point for Claude). Keep
+  collaborators off the repository, and keep the repository private.

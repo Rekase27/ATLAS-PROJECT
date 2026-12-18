@@ -1,4 +1,6 @@
 import { Icon } from './Icon';
+import type { SyncStatus } from '../app/useSync';
+import { relativeTime } from './SyncSection';
 import type { StorageLevel } from '../storage/quota';
 
 export function SidebarFooter(p: {
@@ -12,6 +14,8 @@ export function SidebarFooter(p: {
   onOpenTrash: () => void;
   showInstall?: boolean;
   onInstall?: () => void;
+  sync?: SyncStatus;
+  onOpenSync?: () => void;
 }) {
   return (
     <div className="sidebar-footer">
@@ -32,6 +36,12 @@ export function SidebarFooter(p: {
             Dismiss
           </button>
         </div>
+      )}
+      {p.sync && p.sync.kind !== 'off' && p.onOpenSync && (
+        <button type="button" className={p.sync.kind === 'error' ? 'footer-row sync-row error' : 'footer-row sync-row'} onClick={p.onOpenSync} data-testid="sync-row">
+          <Icon name="sync" size={18} />
+          {p.sync.kind === 'syncing' ? 'Syncing…' : p.sync.kind === 'error' ? 'Sync problem' : `Synced ${relativeTime(p.sync.lastSync)}`}
+        </button>
       )}
       {p.showInstall && p.onInstall && (
         <button type="button" className="footer-row install-row" onClick={p.onInstall} data-testid="install-hint">

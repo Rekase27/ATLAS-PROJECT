@@ -5,6 +5,7 @@ import { Dialog } from './Dialog';
 import { SHORTCUTS } from '../app/shortcuts';
 import { formatBytes } from './format';
 import { BackupSection } from './BackupSection';
+import { SyncSection } from './SyncSection';
 import { VaultCheckSection } from './VaultCheckSection';
 import type { CheckFinding } from '../vault/check';
 import type { Vault } from '../vault/vault';
@@ -37,6 +38,7 @@ export function SettingsPanel({
   vault,
   onOpenFinding,
   onInstallHelp,
+  sync,
 }: {
   open: boolean;
   onClose: () => void;
@@ -46,6 +48,7 @@ export function SettingsPanel({
   vault: Vault;
   onOpenFinding: (f: CheckFinding) => void;
   onInstallHelp?: () => void;
+  sync?: Parameters<typeof SyncSection>[0];
 }) {
   const [trashBytes, setTrashBytes] = useState<number | null>(null);
   useEffect(() => {
@@ -67,6 +70,7 @@ export function SettingsPanel({
   return (
     <Dialog title="Settings" open={open} onClose={onClose}>
       <BackupSection {...backup} showRisk={report !== null && report.persisted === false && !report.standalone} />
+      {sync && <SyncSection {...sync} />}
       <section aria-labelledby="env-heading" className="settings-section">
         <h3 id="env-heading">This device</h3>
         {report ? (
