@@ -160,3 +160,9 @@ Threat model: `docs/SECURITY.md`. Release checklist and performance budget: `doc
 
 ## Deferred (after MVP)
 - Plugins, publishing, collaboration, native iCloud sync, version history
+
+## After Milestone 10: Claude's second brain (2026-12-18)
+- [x] GitHub sync (owner approved): vault ↔ private repository via the Git Data API; three-way merge with conflict copies; remote deletions to the Trash; batched commits; refuses public repos; syncs on open, on leaving, every minute while visible, and on Sync now (unit + e2e with a fake GitHub)
+- [x] `CLAUDE.md` with conventions for Claude (notes in `Claude/`, never delete, never touch `.atlas/`), created on first connect
+- [ ] Owner: create the private repository and the token, then connect in Settings → Sync with GitHub
+- [ ] Later: sync only changed files instead of reading every note each time (fine for small vaults; slow past a few thousand notes)

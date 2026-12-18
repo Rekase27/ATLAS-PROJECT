@@ -538,3 +538,8 @@ html { overscroll-behavior: none; }
 /* --faint is for icons and separators only (≥ 3:1); any text uses --muted (≥ 4.5:1). */
 /* The editor keeps a visible focus cue without boxing the page in: a thin accent rule in the left margin. */
 .editor-input:focus-visible { box-shadow: -14px 0 0 -12px var(--accent); }
+
+/* ── GitHub sync ─────────────────────────────────────────────────── */
+.sync-form { display: grid; gap: var(--space-3); }
+.dialog-actions.start { justify-content: flex-start; flex-wrap: wrap; margin-top: var(--space-3); }
+.sync-row.error, .sync-row.error:hover { color: var(--danger); }

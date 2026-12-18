@@ -16,6 +16,7 @@ import { ConfirmDialog, Dialog, PromptDialog } from './ui/Dialog';
 import { FileTree } from './ui/FileTree';
 import { Icon, type IconName } from './ui/Icon';
 import { requestPersistence } from './platform';
+import { useSync } from './app/useSync';
 import { dismissInstallHint, installHintDismissed, isAppleTouchBrowser, runningInFrame, storageFixKind } from './app/installHelp';
 import { InstallGuideDialog, StorageFixDialog } from './ui/InstallHelp';
 import { Inspector } from './ui/Inspector';
@@ -204,6 +205,24 @@ export function App() {
   useEffect(() => {
     void refreshCanvases();
   }, [refreshCanvases]);
+
+  // GitHub sync (Settings → Sync with GitHub): flush typing first; afterwards refresh what changed on this device.
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  const sync = useSync(vault, ensureSaved, async (paths) => {
+    await reload();
+    await refreshCanvases();
+    await rebuildIndex();
+    const open = noteRef.current;
+    if (vault && open && paths.includes(open.path)) {
+      try {
+        setNote(await vault.read(open.path));
+        setOpenId((n) => n + 1);
+      } catch {
+        setNote(null); // moved to the Trash because it was deleted in the repository
+      }
+    }
+  });
 
   const openCanvas = useCallback(
     async (path: string) => {
@@ -951,6 +970,8 @@ export function App() {
               onOpenTrash={() => setDialog('trash-browser')}
               showInstall={showInstallHint}
               onInstall={() => setDialog('install')}
+              sync={sync.status}
+              onOpenSync={() => setDialog('settings')}
             />
             </div>
           </nav>
@@ -1187,6 +1208,7 @@ export function App() {
         }}
         backup={{ lastExport: backupState.lastExport, busy: backupBusy, onExport: () => void exportVault(), onImportFile: (f) => void startImport(f) }}
         onInstallHelp={() => setDialog('install')}
+        sync={{ status: sync.status, onConnect: sync.connect, onSyncNow: () => void sync.syncNow(), onDisconnect: () => void sync.disconnect() }}
         />
       <AskClaudePanel
         open={dialog === 'ask-claude'}
