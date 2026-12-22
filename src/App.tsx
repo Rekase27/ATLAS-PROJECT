@@ -147,6 +147,15 @@ export function App() {
     return built.paths.length;
   }, [vault]);
 
+  // Search entries of edited notes are refreshed once typing pauses (NoteIndex.update); re-render when that happens.
+  useEffect(() => {
+    if (!index) return;
+    index.onSearchUpdated = () => setIndexVersion((v) => v + 1);
+    return () => {
+      index.onSearchUpdated = null;
+    };
+  }, [index]);
+
   // Opening: show the cached index at once (a 5000-note vault otherwise waits ~5 s for every file to be read),
   // then build a fresh one from the files in the background and swap it in. Edits made in between are replayed.
   useEffect(() => {

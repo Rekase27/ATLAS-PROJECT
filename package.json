@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:perf": "ATLAS_PERF=1 vitest run tests/unit/index.perf.test.ts",
-    "test:perf:browser": "node tests/perf/large-vault.mjs"
+    "test:perf:browser": "node tests/perf/large-vault.mjs",
+    "test:perf:big": "node tests/perf/big-notes.mjs"
   },
   "dependencies": {
     "d3-force": "^3.0.1",
