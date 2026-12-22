@@ -30,6 +30,18 @@ Budgets are about 2x the measurement. `tests/unit/index.perf.test.ts` enforces t
 | Search results on screen (browser) | 77 ms | 200 ms |
 | Open the graph view (browser) | 0.5 s; about 26 fps while it settles | 1 s |
 
+**Very long notes** (2026-12-23, Chromium, `npm run test:perf:big`; the real 527,000-character NEXUS handover from
+the owner's vault, run locally with `ATLAS_BIG_FILE` and never committed). Before → after this change:
+
+| What a person feels | Measured | Budget |
+| --- | --- | --- |
+| Preview on screen | 1,090 ms → **222 ms** (the rest of the note renders in the background) | 400 ms |
+| Longest freeze while autosaving | 104 ms → **42 ms** | 50 ms |
+| Longest freeze when edits pause (search entry refreshed once, 1.5 s later) | (was part of every save) → **59–75 ms** | 100 ms |
+| A key press, on screen | 17 ms (unchanged) | 33 ms |
+| Open the note in the editor | ~350 ms (unchanged: laying out half a million characters in a plain text field) | 700 ms |
+| Search results on screen | 62 ms | 200 ms |
+
 Later launches start from `.atlas/index-cache.json` (the note text and hashes, about the size of the notes), then
 rebuild from the files in the background and swap the result in; edits made in the meantime are replayed. The
 cache is never exported and is never the source of truth. Without it, opening is limited by reading every file

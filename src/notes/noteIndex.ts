@@ -33,6 +33,28 @@ interface SearchDoc {
   body: string;
 }
 
+/**
+ * Notes longer than this are indexed for search by their distinct words only. Which notes match is unchanged
+ * (snippets come from the note itself); the score no longer counts repeats. For a 500,000-character spec this cuts
+ * the time to index it from about 75 ms to a few, which matters because it happens after every edit.
+ */
+const DISTINCT_FROM = 50000;
+
+/** Each word once, split the way MiniSearch splits text (spaces and punctuation), first spelling kept. */
+export function distinctWords(text: string): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const w of text.split(/[\n\r\p{Z}\p{P}]+/u)) {
+    if (!w) continue;
+    const k = w.toLowerCase();
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(w);
+    }
+  }
+  return out.join(' ');
+}
+
 function newSearch(): MiniSearch<SearchDoc> {
   return new MiniSearch<SearchDoc>({
     fields: ['title', 'path', 'tags', 'body'],
@@ -63,16 +85,53 @@ export class NoteIndex {
   private search = newSearch();
   /** Paths changed through update/remove since startJournal(): replayed onto a fresh build that replaces this index. */
   private journal: Set<string> | null = null;
+  /**
+   * Notes whose search entry is out of date. Re-indexing a note for search costs about 0.2 ms per 1,000 characters,
+   * which for a very long note (a 500,000-character spec) froze typing on every autosave. update() therefore
+   * refreshes links, tags and headings at once and the search entry once edits pause (or before any search).
+   */
+  private searchPending = new Set<string>();
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Called after search entries were brought up to date in the background, e.g. to refresh unlinked mentions. */
+  onSearchUpdated: (() => void) | null = null;
+  static SEARCH_DELAY_MS = 1500;
 
   private toDoc(n: IndexedNote): SearchDoc {
-    return { id: n.path, title: noteTitle(n.path), path: n.path, tags: n.parsed.tags.join(' '), body: searchableText(n.content) };
+    const text = searchableText(n.content);
+    return { id: n.path, title: noteTitle(n.path), path: n.path, tags: n.parsed.tags.join(' '), body: text.length > DISTINCT_FROM ? distinctWords(text) : text };
   }
 
-  private put(path: string, content: string, hash: string): void {
+  private put(path: string, content: string, hash: string, deferSearch = false): void {
     const entry = { path, hash, content, parsed: parseNote(content) };
-    if (this.search.has(path)) this.search.discard(path);
     this.notes.set(path, entry);
+    if (deferSearch) {
+      this.searchPending.add(path);
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+      this.searchTimer = setTimeout(() => {
+        this.searchTimer = null;
+        if (this.flushSearch()) this.onSearchUpdated?.();
+      }, NoteIndex.SEARCH_DELAY_MS);
+      return;
+    }
+    this.searchPending.delete(path);
+    if (this.search.has(path)) this.search.discard(path);
     this.search.add(this.toDoc(entry));
+  }
+
+  /** Brings deferred search entries up to date. Returns whether there was anything to do. */
+  flushSearch(): boolean {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    if (!this.searchPending.size) return false;
+    for (const path of this.searchPending) {
+      if (this.search.has(path)) this.search.discard(path);
+      const n = this.notes.get(path);
+      if (n) this.search.add(this.toDoc(n));
+    }
+    this.searchPending.clear();
+    return true;
   }
 
   /**
@@ -171,12 +230,13 @@ export class NoteIndex {
   update(path: string, content: string, hash = ''): void {
     this.journal?.add(path);
     const isNew = !this.notes.has(path);
-    this.put(path, content, hash);
+    this.put(path, content, hash, true);
     if (isNew) this.resolverCache = null;
   }
 
   remove(path: string): void {
     this.journal?.add(path);
+    this.searchPending.delete(path);
     if (this.notes.delete(path)) {
       this.resolverCache = null;
       if (this.search.has(path)) this.search.discard(path);
@@ -187,6 +247,7 @@ export class NoteIndex {
   query(q: string, limit = 50): SearchHit[] {
     const query = q.trim();
     if (!query) return [];
+    this.flushSearch();
     return this.search
       .search(query)
       .slice(0, limit)
@@ -201,6 +262,11 @@ export class NoteIndex {
     const title = noteTitle(path);
     const linked = new Set(this.backlinks(path));
     const out: Mention[] = [];
+    // Another note's search entry may be waiting (the note's own never matters here: it is skipped below).
+    for (const p of this.searchPending) if (p !== path) {
+      this.flushSearch();
+      break;
+    }
     // Narrow with the search index (exact terms, all required), then confirm with an exact whole-word scan.
     const candidates = this.search.search(title, { fields: ['body'], prefix: false, fuzzy: false, combineWith: 'AND' });
     // Titles with no letters/digits are not tokenized by the search index: fall back to scanning every note.

@@ -158,6 +158,16 @@ Threat model: `docs/SECURITY.md`. Release checklist and performance budget: `doc
 - [ ] Watch: in WebKit CI, reading a just-renamed note once returned nothing for a moment (rename e2e, 1 of 2 runs; the test now polls). If it shows up again or on the iPad, look at OPFS reads during concurrent writes
 - [!] Real-device checks: VoiceOver pass and the iPad list in `docs/RELEASE.md`
 
+## Very long notes (2026-12-23)
+The Notion copy added notes of 420,000 and 527,000 characters. Measured with `npm run test:perf:big` (budget in `docs/RELEASE.md`).
+- [x] Preview renders a long note a section at a time: the top at once, the rest in 12 ms slices; sections off screen skip layout (`content-visibility`). Split only at headings outside code and comments; notes with reference links or footnotes stay whole. Same HTML as before (unit test). 1.1 s → 0.22 s
+- [x] Preview of an unchanged note is reused when switching back from Edit
+- [x] Autosave no longer re-indexes the note for search every time: links, tags and headings update at once, the search entry once edits pause (1.5 s) or before a search. Freeze on save 104 → 42 ms (unit test)
+- [x] Notes over 50,000 characters are indexed for search by their distinct words (same matches, scores ignore repeats): 75 → ~10 ms per update
+- [x] e2e: a 300,000-character note opens, previews in full, saves and is found by search
+- [ ] Real-iPad check: open, scroll and edit the NEXUS handover; Preview of it
+- [-] Opening a huge note in the editor still lays out the whole text (~350 ms here). The fix is a virtualized editor such as CodeMirror, deferred on 2026-12-17; revisit if the iPad check shows it is too slow
+
 ## Deferred (after MVP)
 - Plugins, publishing, collaboration, native iCloud sync, version history
 

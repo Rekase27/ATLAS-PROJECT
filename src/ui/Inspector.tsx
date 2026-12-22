@@ -21,6 +21,7 @@ interface Props {
 export function Inspector({ vault, index, note, indexVersion, onOpen }: Props) {
   const [stat, setStat] = useState<FileStat | null>(null);
   const path = note?.path ?? null;
+  const wordCount = useMemo(() => words(note?.content ?? ''), [note?.content]);
   const mentions = useMemo(() => (path ? index.unlinkedMentions(path) : []), [index, path, indexVersion]);
   useEffect(() => {
     setStat(null);
@@ -50,7 +51,7 @@ export function Inspector({ vault, index, note, indexVersion, onOpen }: Props) {
         <dt>Path</dt>
         <dd className="mono">{note.path}</dd>
         <dt>Words</dt>
-        <dd>{words(note.content)}</dd>
+        <dd>{wordCount}</dd>
         <dt>Size</dt>
         <dd>{stat ? `${stat.size} B` : '—'}</dd>
         <dt>Modified</dt>

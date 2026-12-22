@@ -1,5 +1,5 @@
-import { useMemo, type MouseEvent } from 'react';
-import { renderNote } from '../notes/markdown';
+import { useLayoutEffect, useMemo, useState, type MouseEvent } from 'react';
+import { noteSections, renderSection } from '../notes/markdown';
 import type { LinkResolver } from '../notes/links';
 
 interface Props {
@@ -12,10 +12,6 @@ interface Props {
   onTag: (tag: string) => void;
 }
 
-/**
- * Rendered Markdown. The HTML comes from renderNote, which escapes raw HTML and drops
- * dangerous URLs; links are handled by delegation (no inline handlers).
- */
 function dropDuplicateTitle(html: string, title: string): string {
   const m = /^<h1>([^<]*)<\/h1>\n?/.exec(html);
   if (!m) return html;
@@ -23,11 +19,58 @@ function dropDuplicateTitle(html: string, title: string): string {
   return text.trim().toLowerCase() === title.trim().toLowerCase() ? html.slice(m[0].length) : html;
 }
 
+/** Characters rendered before the first paint: about two screens, so the top of the note shows at once. */
+const FIRST_CHARS = 12000;
+/** Time spent rendering per slice afterwards, so scrolling and taps stay responsive while the rest renders. */
+const SLICE_MS = 12;
+
+/** The last rendering, so switching from Edit back to Preview on an unchanged note is instant. */
+let last: { content: string; resolver: LinkResolver; title: string; html: string[] } | null = null;
+
+/**
+ * Rendered Markdown. The HTML comes from renderSection, which escapes raw HTML and drops dangerous URLs;
+ * links are handled by delegation (no inline handlers). A long note is rendered a section at a time: the
+ * first sections at once, the rest in short slices, and sections off screen skip layout (content-visibility).
+ */
 export function Preview({ content, title, resolver, onOpen, onCreate, onTag }: Props) {
-  const html = useMemo(
-    () => dropDuplicateTitle(renderNote(content, { resolve: (t) => resolver.resolve(t) }), title),
-    [content, title, resolver],
-  );
+  const cached = last && last.content === content && last.resolver === resolver && last.title === title ? last.html : null;
+  const sections = useMemo(() => (cached ? null : noteSections(content)), [cached, content]);
+  const [html, setHtml] = useState<string[]>(() => cached ?? []);
+
+  // Layout effect: the first sections are in place before the browser paints, so Preview never flashes empty.
+  useLayoutEffect(() => {
+    if (cached || !sections) {
+      if (cached) setHtml(cached);
+      return;
+    }
+    const resolve = (t: string) => resolver.resolve(t);
+    const out: string[] = [];
+    const renderOne = () => {
+      const i = out.length;
+      const h = renderSection(sections[i]!, { resolve });
+      out.push(i === 0 ? dropDuplicateTitle(h, title) : h);
+    };
+    let chars = 0;
+    while (out.length < sections.length && chars < FIRST_CHARS) {
+      chars += sections[out.length]!.length;
+      renderOne();
+    }
+    setHtml([...out]);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const step = () => {
+      const until = performance.now() + SLICE_MS;
+      while (out.length < sections.length && performance.now() < until) renderOne();
+      setHtml([...out]);
+      if (out.length < sections.length) timer = setTimeout(step, 0);
+      else last = { content, resolver, title, html: out };
+    };
+    if (out.length < sections.length) timer = setTimeout(step, 0);
+    else last = { content, resolver, title, html: out };
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [cached, sections, content, resolver, title]);
+
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const a = (e.target as HTMLElement).closest('a');
     if (!a) return;
@@ -45,5 +88,12 @@ export function Preview({ content, title, resolver, onOpen, onCreate, onTag }: P
       window.open(a.href, '_blank', 'noopener,noreferrer');
     }
   };
-  return <div className="markdown" data-testid="preview" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;
+  const done = sections ? html.length >= sections.length : true;
+  return (
+    <div className="markdown" data-testid="preview" aria-busy={!done} onClick={onClick}>
+      {html.map((h, i) => (
+        <div key={i} className="md-section" dangerouslySetInnerHTML={{ __html: h }} />
+      ))}
+    </div>
+  );
 }

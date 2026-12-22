@@ -184,8 +184,64 @@ function escapeHtml(s: string): string {
  * data attributes; the UI handles clicks — no inline handlers or javascript: URLs.
  */
 export function renderNote(text: string, opts: RenderOptions): string {
-  const split = splitFrontmatter(text.replace(/[]/g, '�'));
-  const body = split.body;
+  return renderBody(noteBody(text), opts);
+}
+
+/** The body that gets rendered: frontmatter removed, placeholder characters neutralized. */
+function noteBody(text: string): string {
+  return splitFrontmatter(text.replace(/[\ue000\ue001]/g, '\ufffd')).body;
+}
+
+/**
+ * Splits a note body into sections that render the same one by one as all at once, so a very long note can be
+ * shown a section at a time (Preview) instead of freezing the page while it is parsed in one go.
+ * A section starts at a heading (`#` in the first column, after a blank line) outside fenced code and HTML comments.
+ * Link reference definitions and footnotes apply across the whole note, so a note that has them stays one section.
+ */
+export function splitSections(body: string, minChars = 4000): string[] {
+  if (/^ {0,3}\[[^\]\n]+\]:/m.test(body)) return [body];
+  const lines = body.split('\n');
+  const out: string[] = [];
+  let fence: { ch: string; len: number } | null = null;
+  let comment = false;
+  let start = 0; // line index where the current section starts
+  let chars = 0; // characters in the current section so far
+  let prevBlank = true;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+      if (close && close[1]![0] === fence.ch && close[1]!.length >= fence.len) fence = null;
+    } else if (comment) {
+      if (line.includes('-->')) comment = false;
+    } else {
+      const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (open) fence = { ch: open[1]![0]!, len: open[1]!.length };
+      else if (line.includes('<!--') && !line.slice(line.indexOf('<!--')).includes('-->')) comment = true;
+      else if (prevBlank && i > start && chars >= minChars && /^#{1,6}(\s|$)/.test(line)) {
+        out.push(lines.slice(start, i).join('\n'));
+        start = i;
+        chars = 0;
+      }
+    }
+    chars += line.length + 1;
+    prevBlank = line.trim() === '';
+  }
+  out.push(lines.slice(start).join('\n'));
+  return out;
+}
+
+/** The note as separately rendered sections (see splitSections); joined, they match renderNote. */
+export function noteSections(text: string): string[] {
+  return splitSections(noteBody(text));
+}
+
+/** Renders one section returned by noteSections. */
+export function renderSection(section: string, opts: RenderOptions): string {
+  return renderBody(section, opts);
+}
+
+function renderBody(body: string, opts: RenderOptions): string {
   const masked = maskCode(body);
   const tokens: string[] = [];
   const labels: string[] = []; // plain-text form of each token, for placeholders that land inside an attribute
