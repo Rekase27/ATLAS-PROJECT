@@ -105,3 +105,15 @@ describe('very long notes in search', () => {
     expect(distinctWords('The cat, the CAT; a dog-cat.')).toBe('The cat a dog');
   });
 });
+
+describe('a heading that repeats the title', () => {
+  it('counts as the title even with an emoji in front', async () => {
+    const { sameTitle } = await import('../../src/ui/Preview');
+    expect(sameTitle('🧭 NEXUS — Master Project Handover', 'NEXUS — Master Project Handover')).toBe(true);
+    expect(sameTitle('📘  Product  Requirements', 'product requirements')).toBe(true);
+    expect(sameTitle('🇮🇩 Trip', 'Trip')).toBe(true);
+    expect(sameTitle('Trip plan', 'Trip')).toBe(false);
+    expect(sameTitle('2026 plan', 'plan')).toBe(false); // digits are not decoration
+    expect(sameTitle('🧭', '')).toBe(false);
+  });
+});

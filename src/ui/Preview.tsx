@@ -16,7 +16,17 @@ function dropDuplicateTitle(html: string, title: string): string {
   const m = /^<h1>([^<]*)<\/h1>\n?/.exec(html);
   if (!m) return html;
   const text = m[1]!.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-  return text.trim().toLowerCase() === title.trim().toLowerCase() ? html.slice(m[0].length) : html;
+  return sameTitle(text, title) ? html.slice(m[0].length) : html;
+}
+
+/** Emoji and symbols in front of a title (as in “🧭 Agent Operating Guide”, common in notes copied from Notion). */
+const LEADING_SYMBOLS = /^[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\u20E3\s]+/u;
+
+/** Whether a heading repeats the note title, ignoring case, spacing and leading emoji on either side. */
+export function sameTitle(heading: string, title: string): boolean {
+  const norm = (t: string) => t.replace(LEADING_SYMBOLS, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const h = norm(heading);
+  return h !== '' && h === norm(title);
 }
 
 /** Characters rendered before the first paint: about two screens, so the top of the note shows at once. */

@@ -41,4 +41,6 @@ export interface StorageAdapter {
   move(from: string, to: string): Promise<void>;
   /** Removes a directory only if it has no children. Throws if it is not empty. */
   removeEmptyDir(path: string): Promise<void>;
+  /** Creates a directory (and its parents). Does nothing if it exists. */
+  makeDir(path: string): Promise<void>;
 }

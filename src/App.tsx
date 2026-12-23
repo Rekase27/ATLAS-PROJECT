@@ -9,7 +9,7 @@ import { useVault } from './app/useVault';
 import { emptyCanvas, serializeCanvas } from './canvas/model';
 import { stripMd } from './notes/links';
 import { NoteIndex } from './notes/noteIndex';
-import { applyRename, planRename, type RenamePlan } from './notes/rename';
+import { applyFolderRename, applyRename, planFolderRename, planRename, type FolderRenamePlan, type RenamePlan } from './notes/rename';
 import { normalizePath } from './storage/paths';
 import { FileExistsError } from './storage/types';
 import { ConfirmDialog, Dialog, PromptDialog } from './ui/Dialog';
@@ -59,7 +59,7 @@ function loadPrefs(): Prefs {
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | 'install' | 'storage-fix' | null;
+type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | 'install' | 'storage-fix' | 'folder-actions' | 'new-folder' | 'rename-folder' | 'rename-folder-confirm' | 'trash-folder' | null;
 type SidebarTab = 'files' | 'search' | 'tags' | 'canvas' | 'graph';
 const SIDEBAR_TABS: { id: SidebarTab; label: string; icon: IconName }[] = [
   { id: 'files', label: 'Files', icon: 'files' },
@@ -112,6 +112,10 @@ export function App() {
   const [canvases, setCanvases] = useState<string[]>([]);
   const [canvasNote, setCanvasNote] = useState<string | null>(null);
   const [renamePlan, setRenamePlan] = useState<RenamePlan | null>(null);
+  /** The folder whose actions are open, and where New note / New folder put things ('' = top level). */
+  const [folder, setFolder] = useState<string | null>(null);
+  const [newIn, setNewIn] = useState('');
+  const [folderPlan, setFolderPlan] = useState<FolderRenamePlan | null>(null);
   const [linkTarget, setLinkTarget] = useState('');
   const flushRef = useRef<(() => Promise<boolean>) | null>(null);
   const [backupTick, setBackupTick] = useState(0);
@@ -360,6 +364,7 @@ export function App() {
       index?.update(created.path, content, created.hash);
       bumpIndex();
       setDialog(null);
+      setNewIn('');
       await reload();
       if (open) await openNote(created.path);
       return created.path;
@@ -430,6 +435,107 @@ export function App() {
       setDialogError(errMsg(e));
       setDialog('rename');
     }
+  };
+
+  // ── Folder operations ────────────────────────────────────────────
+
+  const folderName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+
+  const openFolderActions = (path: string) => {
+    setFolder(path);
+    setDialogError(null);
+    setDialog('folder-actions');
+  };
+
+  const newNoteIn = (dir: string) => {
+    setNewIn(dir);
+    setDialogError(null);
+    setDialog('new');
+  };
+
+  const newFolderIn = (dir: string) => {
+    setNewIn(dir);
+    setDialogError(null);
+    setDialog('new-folder');
+  };
+
+  const createFolder = async (input: string) => {
+    if (!vault) return;
+    try {
+      const path = await vault.createFolder(normalizePath(input.trim().replace(/\/+$/, '')));
+      setDialog(null);
+      await reload();
+      setToast(`Created folder “${folderName(path)}”`);
+    } catch (e) {
+      setDialogError(e instanceof FileExistsError ? 'A folder or note with that name already exists.' : errMsg(e));
+    }
+  };
+
+  const startFolderRename = async (value: string) => {
+    if (!vault || !index || folder === null) return;
+    try {
+      const to = normalizePath(value.trim().replace(/\/+$/, ''));
+      if (to === folder) return setDialog(null);
+      if (to.startsWith(`${folder}/`)) return setDialogError('A folder cannot be moved into itself.');
+      if ((await vault.folderExists(to)) || (await vault.storage.exists(to))) return setDialogError('A folder or note with that name already exists.');
+      if (!(await ensureSaved())) return;
+      const plan = planFolderRename(index, folder, to);
+      setFolderPlan(plan);
+      if (plan.affected.some((a) => !a.path.startsWith(`${folder}/`))) setDialog('rename-folder-confirm');
+      else await finishFolderRename(plan, true);
+    } catch (e) {
+      setDialogError(errMsg(e));
+    }
+  };
+
+  const finishFolderRename = async (plan: FolderRenamePlan, updateLinks: boolean) => {
+    if (!vault || !index) return;
+    try {
+      const res = await applyFolderRename(vault, index, plan, updateLinks);
+      setDialog(null);
+      const moved = new Map(plan.moves.map((m) => [m.from, m.to]));
+      setRecents((r) => r.map((p) => moved.get(p) ?? p));
+      await reload();
+      await rebuildIndex();
+      if (note && moved.has(note.path)) await openNote(moved.get(note.path)!);
+      const parts = [`Moved folder to “${plan.to}”`];
+      if (updateLinks && res.updated.length) parts.push(`${res.updated.length} note(s) updated`);
+      if (res.canvases.length) parts.push(`${res.canvases.length} canvas(es) updated`);
+      setToast(parts.join(' · '));
+      if (res.conflicts.length || res.failed.length) {
+        setBanner(
+          [
+            ...res.conflicts.map((c) => `“${c.path}” changed during the move; its link update was saved as “${c.conflictPath}”.`),
+            ...res.failed.map((f) => `Could not update links in “${f.path}”: ${f.error}`),
+          ].join(' '),
+        );
+      }
+    } catch (e) {
+      setDialogError(errMsg(e));
+      setDialog('rename-folder');
+    }
+  };
+
+  const trashFolder = async () => {
+    if (!vault || folder === null) return;
+    try {
+      if (!(await ensureSaved())) return;
+      const trashed = await vault.trashFolder(folder);
+      for (const p of trashed) index?.remove(p);
+      bumpIndex();
+      const gone = new Set(trashed);
+      setRecents((r) => r.filter((p) => !gone.has(p)));
+      if (note && gone.has(note.path)) {
+        setNote(null);
+        setSelected(null);
+      }
+      setToast(`Moved folder “${folderName(folder)}” to Trash${trashed.length ? ` (${trashed.length} file${trashed.length === 1 ? '' : 's'})` : ''}`);
+      void refreshTrash();
+      await reload();
+    } catch (e) {
+      setToast(`Could not move to Trash: ${errMsg(e)}`);
+    }
+    setDialog(null);
   };
 
   const createCanvas = async (input: string) => {
@@ -930,6 +1036,11 @@ export function App() {
             <div className="sidebar-panel">
             <div className="pane-head">
               <h2 className="pane-title">{SIDEBAR_TABS.find((t) => t.id === sidebarTab)?.label}</h2>
+              {sidebarTab === 'files' && (
+                <button type="button" className="icon-btn" onClick={() => newFolderIn('')} aria-label="New folder" title="New folder">
+                  <Icon name="folder-plus" />
+                </button>
+              )}
               {compact && (
                 <button type="button" className="icon-btn" onClick={() => setOverlay(null)} aria-label="Close sidebar">
                   <Icon name="close" />
@@ -937,7 +1048,11 @@ export function App() {
               )}
             </div>
             {sidebarTab === 'files' &&
-              (state.tree.length ? <FileTree nodes={state.tree} selected={selected} onSelect={openNote} /> : <p className="muted pad">No notes yet.</p>)}
+              (state.tree.length ? (
+                <FileTree nodes={state.tree} selected={selected} onSelect={openNote} onFolderActions={openFolderActions} />
+              ) : (
+                <p className="muted pad">No notes yet.</p>
+              ))}
             {sidebarTab === 'search' && (
               <SearchPanel index={index} indexVersion={indexVersion} query={searchQuery} focusToken={searchFocus} onQuery={setSearchQuery} onOpen={openNote} />
             )}
@@ -1081,7 +1196,97 @@ export function App() {
         {compact && overlay && <div className="scrim" onClick={() => setOverlay(null)} aria-hidden="true" />}
       </div>
 
-      <PromptDialog title="New note" label="Name" hint="Type Folder/Name to file it in a folder." open={dialog === 'new'} initial={untitledName(index.paths)} confirmLabel="Create" error={dialogError} onSubmit={createNoteAt} onClose={() => setDialog(null)} />
+      <PromptDialog
+        title="New note"
+        label="Name"
+        hint="Type Folder/Name to file it in a folder."
+        open={dialog === 'new'}
+        initial={newIn ? `${newIn}/${untitledName(index.paths.filter((p) => p.startsWith(`${newIn}/`)).map((p) => p.slice(newIn.length + 1)))}` : untitledName(index.paths)}
+        confirmLabel="Create"
+        error={dialogError}
+        onSubmit={createNoteAt}
+        onClose={() => {
+          setDialog(null);
+          setNewIn('');
+        }}
+      />
+      <Dialog title={folder ? `Folder “${folderName(folder)}”` : 'Folder'} open={dialog === 'folder-actions'} onClose={() => setDialog(null)}>
+        {folder !== null && (
+          <div className="folder-actions">
+            <button type="button" className="btn" onClick={() => newNoteIn(folder)}>
+              <Icon name="note" /> New note in this folder
+            </button>
+            <button type="button" className="btn" onClick={() => newFolderIn(folder)}>
+              <Icon name="folder-plus" /> New folder inside
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setDialogError(null);
+                setDialog('rename-folder');
+              }}
+            >
+              <Icon name="pencil" /> Rename or move
+            </button>
+            <button type="button" className="btn danger-text" onClick={() => setDialog('trash-folder')}>
+              <Icon name="trash" /> Move to Trash
+            </button>
+          </div>
+        )}
+      </Dialog>
+      <PromptDialog
+        title="New folder"
+        label="Name"
+        hint="Type Folder/Name to put it inside another folder."
+        open={dialog === 'new-folder'}
+        initial={newIn ? `${newIn}/New folder` : 'New folder'}
+        confirmLabel="Create"
+        error={dialogError}
+        onSubmit={createFolder}
+        onClose={() => setDialog(null)}
+      />
+      <PromptDialog
+        title="Rename or move folder"
+        label="New name (use / to put it inside another folder)"
+        open={dialog === 'rename-folder'}
+        initial={folder ?? ''}
+        confirmLabel="Rename"
+        error={dialogError}
+        onSubmit={startFolderRename}
+        onClose={() => setDialog(null)}
+      />
+      <Dialog title="Update links?" open={dialog === 'rename-folder-confirm'} onClose={() => setDialog(null)}>
+        {folderPlan && (
+          <>
+            <p>
+              {folderPlan.affected.filter((a) => !a.path.startsWith(`${folderPlan.from}/`)).length} note(s) outside the folder link to notes in “
+              {folderName(folderPlan.from)}”. Update their links so they keep working?
+            </p>
+            <div className="dialog-actions">
+              <button type="button" className="btn" onClick={() => finishFolderRename(folderPlan, false)}>
+                Move only
+              </button>
+              <button type="button" className="btn primary" onClick={() => finishFolderRename(folderPlan, true)}>
+                Move and update links
+              </button>
+            </div>
+          </>
+        )}
+      </Dialog>
+      <ConfirmDialog
+        title="Move folder to Trash?"
+        message={
+          folder
+            ? `“${folderName(folder)}” and everything in it (${index.paths.filter((p) => p.startsWith(`${folder}/`)).length} note(s)) moves to the Trash. You can restore each note from there.`
+            : ''
+        }
+        open={dialog === 'trash-folder'}
+        confirmLabel="Move to Trash"
+        destructive
+        onConfirm={() => void trashFolder()}
+        onClose={() => setDialog(null)}
+      />
       <PromptDialog
         title="Rename or move note"
         label="New name (use / for folders)"

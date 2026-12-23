@@ -40,6 +40,12 @@ export function assertCanvasPath(path: string): string {
   return p;
 }
 
+function assertFolderPath(path: string): string {
+  const p = normalizePath(path);
+  if (isReserved(p)) throw new Error(`Path is inside a reserved ATLAS folder: ${p}`);
+  return p;
+}
+
 function assertNotePath(path: string): string {
   const p = normalizePath(path);
   if (extname(p).toLowerCase() !== '.md') throw new NotAMarkdownNoteError(p);
@@ -278,6 +284,85 @@ export class Vault {
         await this.storage.removeEmptyDir(d);
       } catch {
         /* not empty or already gone */
+      }
+    }
+  }
+
+  // ── Folders ──────────────────────────────────────────────────────
+
+  /** Creates an (empty) folder. Refuses reserved folders and folders that already exist. */
+  async createFolder(path: string): Promise<string> {
+    const p = assertFolderPath(path);
+    if (await this.folderExists(p)) throw new FileExistsError(p);
+    if (await this.storage.exists(p)) throw new FileExistsError(p);
+    await this.storage.makeDir(p);
+    return p;
+  }
+
+  /** Whether a folder exists (made empty, or with files beneath it). */
+  async folderExists(path: string): Promise<boolean> {
+    const p = normalizePath(path);
+    const i = p.lastIndexOf('/');
+    const parent = i < 0 ? '' : p.slice(0, i);
+    try {
+      return (await this.storage.list(parent)).some((e) => e.kind === 'directory' && e.path === p);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Every file inside a folder (notes and anything else), deepest folders included. */
+  async folderFiles(path: string): Promise<string[]> {
+    const p = assertFolderPath(path);
+    return (await this.storage.list(p)).filter((e) => e.kind === 'file').map((e) => e.path);
+  }
+
+  /**
+   * Moves or renames a folder with everything in it. Refuses to overwrite anything: if any destination file exists,
+   * nothing is moved. Returns the moves made (old path → new path), so links can follow.
+   */
+  async moveFolder(from: string, to: string): Promise<{ from: string; to: string }[]> {
+    const src = assertFolderPath(from);
+    const dst = assertFolderPath(to);
+    if (dst === src) return [];
+    if (dst.startsWith(`${src}/`)) throw new Error('A folder cannot be moved into itself.');
+    if ((await this.folderExists(dst)) || (await this.storage.exists(dst))) throw new FileExistsError(dst);
+    if (!(await this.folderExists(src))) throw new Error(`No folder “${src}”.`);
+    const files = await this.folderFiles(src);
+    const moves = files.map((f) => ({ from: f, to: dst + f.slice(src.length) }));
+    for (const m of moves) if (await this.storage.exists(m.to)) throw new FileExistsError(m.to);
+    await this.storage.makeDir(dst);
+    for (const m of moves) await this.storage.move(m.from, m.to);
+    // Keep empty subfolders, then remove the old ones (deepest first).
+    const dirs = (await this.storage.list(src)).filter((e) => e.kind === 'directory').map((e) => e.path);
+    for (const d of dirs) await this.storage.makeDir(dst + d.slice(src.length));
+    await this.removeDirs(src, dirs);
+    return moves;
+  }
+
+  /** Moves a folder's files to the Trash (one entry per file, restorable one by one) and removes the folder. */
+  async trashFolder(path: string): Promise<string[]> {
+    const p = assertFolderPath(path);
+    const stamp = timestamp(this.now()).replace(' ', '_');
+    const trashed: string[] = [];
+    for (const f of await this.folderFiles(p)) {
+      let dest = joinPath(TRASH_DIR, stamp, f);
+      if (await this.storage.exists(dest)) dest = await this.availablePath(dest, 'dup');
+      await this.storage.move(f, dest);
+      trashed.push(f);
+    }
+    const dirs = (await this.storage.list(p)).filter((e) => e.kind === 'directory').map((e) => e.path);
+    await this.removeDirs(p, dirs);
+    return trashed;
+  }
+
+  private async removeDirs(root: string, dirs: string[]): Promise<void> {
+    dirs.sort((a, b) => b.split('/').length - a.split('/').length);
+    for (const d of [...dirs, root]) {
+      try {
+        await this.storage.removeEmptyDir(d);
+      } catch {
+        /* not empty (something new arrived) or already gone: leave it */
       }
     }
   }

@@ -6,6 +6,8 @@ interface Props {
   nodes: TreeNode[];
   selected: string | null;
   onSelect: (path: string) => void;
+  /** Opens the actions for a folder (new note or folder inside, rename, move to Trash). */
+  onFolderActions?: ((path: string) => void) | undefined;
 }
 
 interface Row {
@@ -27,7 +29,7 @@ function visibleRows(nodes: TreeNode[], collapsed: Set<string>, parent: string |
  * ↑/↓ between visible rows, → opens a folder or enters it, ← closes it or goes to the parent,
  * Home/End, Enter/Space activates. Tap and click work as before.
  */
-export function FileTree({ nodes, selected, onSelect }: Props) {
+export function FileTree({ nodes, selected, onSelect, onFolderActions }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -81,6 +83,12 @@ export function FileTree({ nodes, selected, onSelect }: Props) {
         if (isFolder && isOpen) setOpen(row.node.path, false);
         else if (row.parent) focusRow(row.parent);
         break;
+      case 'ContextMenu':
+      case 'F10':
+        if (e.key === 'F10' && !e.shiftKey) handled = false;
+        else if (isFolder && onFolderActions) onFolderActions(row.node.path);
+        else handled = false;
+        break;
       default:
         handled = false; // Enter and Space reach the button and click it natively
     }
@@ -96,6 +104,7 @@ export function FileTree({ nodes, selected, onSelect }: Props) {
           depth={0}
           selected={selected}
           onSelect={onSelect}
+          onFolderActions={onFolderActions}
           collapsed={collapsed}
           onToggle={(p) => setOpen(p, collapsed.has(p))}
           tabStop={tabStop}
@@ -111,6 +120,7 @@ function TreeItem({
   depth,
   selected,
   onSelect,
+  onFolderActions,
   collapsed,
   onToggle,
   tabStop,
@@ -132,7 +142,7 @@ function TreeItem({
   if (node.kind === 'folder') {
     const open = !collapsed.has(node.path);
     return (
-      <li role="treeitem" aria-expanded={open} aria-selected={false}>
+      <li role="treeitem" aria-expanded={open} aria-selected={false} className="tree-folder">
         <button type="button" className="tree-row" style={pad} onClick={() => onToggle(node.path)} {...rowProps}>
           <span className={open ? 'chev open' : 'chev'}>
             <Icon name="chevron" size={14} />
@@ -140,6 +150,12 @@ function TreeItem({
           <Icon name="folder" size={18} />
           <span className="tree-label">{node.name}</span>
         </button>
+        {onFolderActions && (
+          // Outside the row button (buttons cannot nest). Keyboard: ⇧F10 or the menu key on the row.
+          <button type="button" className="tree-more" tabIndex={-1} aria-label={`Actions for folder ${node.name}`} onClick={() => onFolderActions(node.path)}>
+            <Icon name="more" size={18} />
+          </button>
+        )}
         {open && node.children.length > 0 && (
           <ul role="group">
             {node.children.map((c) => (
@@ -149,6 +165,7 @@ function TreeItem({
                 depth={depth + 1}
                 selected={selected}
                 onSelect={onSelect}
+                onFolderActions={onFolderActions}
                 collapsed={collapsed}
                 onToggle={onToggle}
                 tabStop={tabStop}

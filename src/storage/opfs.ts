@@ -226,6 +226,10 @@ export class OpfsStorage implements StorageAdapter {
     await this.removeFile(from);
   }
 
+  async makeDir(path: string): Promise<void> {
+    await this.dirHandle(normalizePath(path).split('/'), true);
+  }
+
   async removeEmptyDir(path: string): Promise<void> {
     const { dir, name } = splitPath(path);
     try {
