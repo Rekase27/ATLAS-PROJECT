@@ -94,17 +94,12 @@ cache is never exported and is never the source of truth. Without it, opening is
 - Notes kept in the Codespace address don't move automatically: Export there, Import here.
 - Rollback: revert the commit on `main` (the next deploy republishes the previous app), or re-run an older successful `deploy` job.
 
-## Hosting: Cloudflare Pages (prepared 2026-12-23, not set up)
+## Hosting: Cloudflare Workers (set up 2026-12-23)
 
-GitHub Pages cannot send HTTP headers, so ATLAS there lacks `frame-ancestors 'none'` (another site could show it in a
-frame). Cloudflare Pages is free and reads `public/_headers`, which sets that and the other headers in section 5.
+ATLAS also runs at **https://atlas-project.5hyrpynhsm.workers.dev** (Cloudflare Workers with static assets; the owner
+connected `Rekase27/ATLAS-PROJECT` with Workers Builds). Every push to `main` builds with `npm run build` (base `/`) and
+deploys with `npx wrangler deploy`, using `wrangler.jsonc`. Unlike GitHub Pages, Cloudflare sends the headers in
+`public/_headers`, including `frame-ancestors 'none'`. Source maps are not uploaded (`public/.assetsignore`).
 
-Moving changes ATLAS's address, and the vault belongs to the address: the new site starts empty. With GitHub sync on,
-connecting the new site to the same repository brings every note back; export a backup first anyway.
-
-Steps (owner, needs a Cloudflare account; nothing is deployed until these are done):
-1. Export a backup in ATLAS (Settings → Backup) and let GitHub sync finish.
-2. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → `Rekase27/ATLAS-PROJECT`.
-3. Build command `npm run build`, output directory `dist`, environment variable `ATLAS_BASE=/`. Production branch `main`.
-4. Open the new `*.pages.dev` address on the iPad, add it to the Home Screen, connect GitHub sync to `Rekase27/Atlas-vault`.
-5. Check Settings → This device, then remove the old Home Screen icon. Keep GitHub Pages running until the new site is proven.
+The new address is a new origin: its vault starts empty. Connect GitHub sync there to `Rekase27/Atlas-vault` and every
+note comes back. GitHub Pages keeps running until the owner has moved to the new address.
