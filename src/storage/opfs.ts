@@ -83,11 +83,11 @@ function getWorker(): Worker {
   return worker;
 }
 
-function workerWrite(vault: string, path: string, text: string): Promise<void> {
+function workerWrite(vault: string, path: string, data: string | Uint8Array): Promise<void> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ id, vault, path, text });
+    getWorker().postMessage(typeof data === 'string' ? { id, vault, path, text: data } : { id, vault, path, bytes: data });
   });
 }
 
@@ -136,7 +136,20 @@ export class OpfsStorage implements StorageAdapter {
     return file.text();
   }
 
+  async readBytes(path: string): Promise<Uint8Array> {
+    const file = await (await this.fileHandle(path, false)).getFile();
+    return new Uint8Array(await file.arrayBuffer());
+  }
+
+  async writeBytes(path: string, bytes: Uint8Array): Promise<void> {
+    return this.writeData(path, bytes);
+  }
+
   async writeText(path: string, content: string): Promise<void> {
+    return this.writeData(path, content);
+  }
+
+  private async writeData(path: string, content: string | Uint8Array): Promise<void> {
     if (writeMode === 'worker') {
       await this.fileHandle(path, true); // same path checks and parent folders as the stream mode
       return workerWrite(this.vaultName, normalizePath(path), content);
@@ -144,7 +157,7 @@ export class OpfsStorage implements StorageAdapter {
     const handle = await this.fileHandle(path, true);
     const writable = await handle.createWritable({ keepExistingData: false });
     try {
-      await writable.write(content);
+      await writable.write(typeof content === 'string' ? content : (content as Uint8Array<ArrayBuffer>));
       await writable.close();
     } catch (e) {
       await writable.abort().catch(() => undefined);
@@ -213,17 +226,22 @@ export class OpfsStorage implements StorageAdapter {
   /** Copy-verify-delete move: the source is removed only after the copy reads back identical. */
   async move(from: string, to: string): Promise<void> {
     if (await this.exists(to)) throw new FileExistsError(to);
-    const content = await this.readText(from);
+    // Bytes, not text: the same move carries notes and images.
+    const content = await this.readBytes(from);
     try {
-      await this.writeText(to, content);
-      const check = await this.readText(to);
-      if (check !== content) throw new Error(`Move verification failed: ${from} -> ${to}`);
+      await this.writeBytes(to, content);
+      const check = await this.readBytes(to);
+      if (check.length !== content.length || check.some((b, i) => b !== content[i])) throw new Error(`Move verification failed: ${from} -> ${to}`);
     } catch (e) {
       // The target did not exist before this call: never leave a partial or empty copy behind.
       await this.removeFile(to).catch(() => undefined);
       throw e;
     }
     await this.removeFile(from);
+  }
+
+  async makeDir(path: string): Promise<void> {
+    await this.dirHandle(normalizePath(path).split('/'), true);
   }
 
   async removeEmptyDir(path: string): Promise<void> {

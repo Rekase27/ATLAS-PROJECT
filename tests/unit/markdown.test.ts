@@ -100,7 +100,7 @@ describe('rewriteLinks', () => {
 describe('renderNote safety (Milestone 10)', () => {
   const r = (t: string) => renderNote(t, { resolve: () => null });
   it('keeps links and tags inside alt text and titles as plain text, so they cannot close the attribute', () => {
-    expect(r('![[[a]]](x.png)')).toBe('<p><img src="x.png" alt="a" /></p>');
+    expect(r('![[[a]]](x.png)')).toBe('<p><img class="note-img" data-vault-ref="x.png" alt="a" /></p>');
     const html = r('[x](https://e.com "[[a]] #tag")');
     expect(html).toContain('title="a #tag"');
     expect(html).not.toContain('<a class="wikilink');

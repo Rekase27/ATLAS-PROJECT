@@ -18,6 +18,15 @@ export interface Change {
   path: string;
   /** New text, or null to delete the file. */
   content: string | null;
+  /** New bytes instead of text (images). */
+  bytes?: Uint8Array;
+}
+
+/** Base64 of bytes, in chunks (spreading a large array into String.fromCharCode overflows the stack). */
+export function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 /** What the sync engine needs from a remote; GitHubApi implements it, tests use a fake. */
@@ -25,6 +34,7 @@ export interface Remote {
   head(): Promise<RemoteHead | null>;
   files(treeSha: string): Promise<RemoteFile[]>;
   read(sha: string): Promise<string>;
+  readBytes(sha: string): Promise<Uint8Array>;
   /** Commits the changes on top of `parent` and moves the branch there. Throws RemoteMovedError if the branch moved. */
   commit(parent: RemoteHead | null, changes: Change[], message: string): Promise<RemoteHead>;
 }
@@ -135,22 +145,26 @@ export class GitHubApi implements Remote {
   }
 
   async read(sha: string): Promise<string> {
+    return decoder.decode(await this.readBytes(sha));
+  }
+
+  async readBytes(sha: string): Promise<Uint8Array> {
     const b = await this.call<{ content: string; encoding: string }>('GET', `${this.base}/git/blobs/${sha}`, 'download a file');
     if (b.encoding !== 'base64') throw new Error(`Unexpected blob encoding: ${b.encoding}`);
     const bin = atob(b.content.replace(/\n/g, ''));
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return decoder.decode(bytes);
+    return bytes;
   }
 
   async commit(parent: RemoteHead | null, changes: Change[], message: string): Promise<RemoteHead> {
     if (!parent) {
       // The Git Data API refuses an empty repository; the Contents API can create its first file.
-      const first = changes.find((c) => c.content !== null);
+      const first = changes.find((c) => c.content !== null || c.bytes);
       if (!first) throw new Error('Nothing to upload to an empty repository.');
       await this.call('PUT', `${this.base}/contents/${first.path.split('/').map(encodeURIComponent).join('/')}`, 'create the first file', {
         message,
-        content: btoa(String.fromCharCode(...new TextEncoder().encode(first.content!))),
+        content: toBase64(first.bytes ?? new TextEncoder().encode(first.content!)),
         branch: this.branch,
       });
       const head = await this.head();
@@ -158,12 +172,16 @@ export class GitHubApi implements Remote {
       const rest = changes.filter((c) => c !== first);
       return rest.length ? this.commit(head, rest, message) : head;
     }
-    const tree = await this.call<{ sha: string }>('POST', `${this.base}/git/trees`, 'upload files', {
-      base_tree: parent.treeSha,
-      tree: changes.map((c) =>
-        c.content === null ? { path: c.path, mode: '100644', type: 'blob', sha: null } : { path: c.path, mode: '100644', type: 'blob', content: c.content },
-      ),
-    });
+    // Text goes straight into the tree; bytes (images) are uploaded as blobs first.
+    const entries = [];
+    for (const c of changes) {
+      if (c.bytes) {
+        const blob = await this.call<{ sha: string }>('POST', `${this.base}/git/blobs`, 'upload an image', { content: toBase64(c.bytes), encoding: 'base64' });
+        entries.push({ path: c.path, mode: '100644', type: 'blob', sha: blob.sha });
+      } else if (c.content === null) entries.push({ path: c.path, mode: '100644', type: 'blob', sha: null });
+      else entries.push({ path: c.path, mode: '100644', type: 'blob', content: c.content });
+    }
+    const tree = await this.call<{ sha: string }>('POST', `${this.base}/git/trees`, 'upload files', { base_tree: parent.treeSha, tree: entries });
     const commit = await this.call<{ sha: string }>('POST', `${this.base}/git/commits`, 'create a commit', {
       message,
       tree: tree.sha,

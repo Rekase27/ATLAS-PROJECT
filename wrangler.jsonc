@@ -1,0 +1,19 @@
+// Cloudflare Workers settings for ATLAS (static assets only, no server code).
+// Workers Builds runs `npm run build` and then `npx wrangler deploy` on every push to main.
+// Security headers come from public/_headers (copied into dist/).
+{
+  "name": "atlas-project",
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "workers_dev": true,
+  // Per-version preview addresses would each be another origin with its own (empty) vault; keep one address.
+  "preview_urls": false,
+  // Pull requests build a branch preview (`npx wrangler preview`), which needs this block. A preview is a separate
+  // address with its own empty vault: for trying a change, not for real notes.
+  "previews": {},
+  "observability": { "enabled": true }
+}

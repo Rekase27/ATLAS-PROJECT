@@ -67,3 +67,10 @@ The owner asked for ATLAS to be Claude's second brain, which means notes leave t
 - **What Claude is told** about the vault is in `CLAUDE.md`, created on first connect and synced like any note.
 - Residual risk: whoever can write to the repository can change notes (that's the point for Claude). Keep
   collaborators off the repository, and keep the repository private.
+
+## Images (2026-12-23)
+- Images are stored in the vault and shown with `<img>` from `blob:` URLs made from their bytes; the CSP is unchanged
+  (`img-src 'self' data: blob:`). Web images in notes stay blocked by the CSP.
+- SVG is allowed because an SVG shown through `<img>` never runs scripts or loads other resources.
+- Only paths inside the vault resolve (no `..` above the root, never `.atlas/` or `.trash/`); names are sanitised and
+  new images never overwrite an existing file. Files over 25 MB are refused (picking, import).

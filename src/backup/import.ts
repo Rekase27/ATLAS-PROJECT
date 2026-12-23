@@ -1,5 +1,6 @@
 import { parseCanvas } from '../canvas/model';
-import { sha256 } from '../storage/hash';
+import { sha256, sha256Bytes } from '../storage/hash';
+import { MAX_IMAGE_BYTES, isImagePath } from '../notes/attachments';
 import { isReserved, normalizePath } from '../storage/paths';
 import { FileExistsError } from '../storage/types';
 import { CANVAS_DIR, type Vault } from '../vault/vault';
@@ -11,12 +12,12 @@ export { ImportLimitError, LIMITS } from './zip';
 export type ImportEntryStatus = 'new' | 'identical' | 'differs';
 export interface ImportEntry {
   path: string;
-  kind: 'note' | 'canvas';
+  kind: 'note' | 'canvas' | 'image';
   status: ImportEntryStatus;
-  content: string;
+  content: string | Uint8Array;
   copyPath?: string;
 }
-export type ImportSkipReason = 'unsafe path' | 'not a note or canvas' | 'not text' | 'damaged canvas';
+export type ImportSkipReason = 'unsafe path' | 'not a note or canvas' | 'not text' | 'damaged canvas' | 'image too large';
 export interface ImportSkip {
   name: string;
   reason: ImportSkipReason;
@@ -48,9 +49,10 @@ function isSilentlyIgnored(name: string): boolean {
   return base.startsWith('.') || base === 'Thumbs.db' || base === 'desktop.ini';
 }
 
-function kindOf(path: string): 'note' | 'canvas' | null {
+function kindOf(path: string): 'note' | 'canvas' | 'image' | null {
   const lower = path.toLowerCase();
   if (lower.endsWith('.md') && !isReserved(path)) return 'note';
+  if (isImagePath(path)) return 'image';
   const rest = path.startsWith(`${CANVAS_DIR}/`) ? path.slice(CANVAS_DIR.length + 1) : null;
   if (rest && !rest.includes('/') && lower.endsWith('.canvas')) return 'canvas';
   return null;
@@ -96,21 +98,30 @@ export async function planImport(vault: Vault, bytes: Uint8Array, now: Date, lim
       plan.skipped.push({ name, reason: 'not a note or canvas' });
       continue;
     }
-    let content: string;
-    try {
-      content = decoder.decode(data);
-    } catch {
-      plan.skipped.push({ name, reason: 'not text' });
-      continue;
+    let content: string | Uint8Array;
+    if (kind === 'image') {
+      if (data.length > MAX_IMAGE_BYTES) {
+        plan.skipped.push({ name, reason: 'image too large' });
+        continue;
+      }
+      content = data;
+    } else {
+      try {
+        content = decoder.decode(data);
+      } catch {
+        plan.skipped.push({ name, reason: 'not text' });
+        continue;
+      }
     }
-    if (kind === 'canvas' && parseCanvas(content).errors.length > 0) {
+    if (kind === 'canvas' && typeof content === 'string' && parseCanvas(content).errors.length > 0) {
       plan.skipped.push({ name, reason: 'damaged canvas' });
       continue;
     }
     const lower = path.toLowerCase();
     const current = existing.get(lower);
     if (current !== undefined) {
-      const same = (await sha256(await vault.storage.readText(current))) === (await sha256(content));
+      const mine = await vault.storage.readBytes(current);
+      const same = (await sha256Bytes(mine)) === (typeof content === 'string' ? await sha256(content) : await sha256Bytes(content));
       if (same) {
         plan.entries.push({ path, kind, status: 'identical', content });
         continue;
@@ -157,6 +168,7 @@ export async function applyImport(vault: Vault, plan: ImportPlan, onProgress?: (
   return result;
 }
 
-function write(vault: Vault, kind: 'note' | 'canvas', path: string, content: string) {
+function write(vault: Vault, kind: 'note' | 'canvas' | 'image', path: string, content: string | Uint8Array) {
+  if (kind === 'image' || content instanceof Uint8Array) return vault.createImage(path, typeof content === 'string' ? new TextEncoder().encode(content) : content);
   return kind === 'canvas' ? vault.createCanvas(path, content) : vault.create(path, content);
 }

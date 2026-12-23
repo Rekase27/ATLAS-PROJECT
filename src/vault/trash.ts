@@ -4,7 +4,7 @@ export interface TrashItem {
   trashPath: string;
   original: string;
   trashedAt: Date;
-  kind: 'note' | 'canvas';
+  kind: 'note' | 'canvas' | 'image';
   size: number;
 }
 

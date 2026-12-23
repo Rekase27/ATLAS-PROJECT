@@ -53,6 +53,10 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .btn.danger { background: var(--danger-fill); border-color: var(--danger-fill); color: #fff; }
+.folder-actions { display: grid; gap: var(--space-2); }
+.folder-actions .btn { display: flex; align-items: center; gap: var(--space-3); justify-content: flex-start; min-height: var(--touch); }
+.folder-actions .btn svg { color: var(--muted); flex: none; }
+.folder-actions .danger-text, .folder-actions .danger-text svg { color: var(--danger); }
 .btn.small { min-height: var(--touch); padding: 0 var(--space-3); margin-left: var(--space-2); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .icon-btn {
@@ -96,6 +100,15 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .tree-row:hover { background: var(--surface-2); }
 .tree-row.selected { background: var(--accent-soft); color: var(--accent); }
 .tree-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Folder actions: a ⋯ button over the right end of the folder row (always there for touch, quieter until hover). */
+.tree-folder { position: relative; }
+.tree-folder > .tree-row { padding-right: calc(var(--touch) + var(--space-1)); }
+.tree-more {
+  position: absolute; top: 0; right: 0; width: var(--touch); height: var(--touch);
+  display: grid; place-items: center; border: none; background: transparent; color: var(--faint); border-radius: var(--radius-sm);
+}
+.tree-more:hover { color: var(--fg); background: var(--surface-2); }
+@media (hover: hover) { .tree-folder:not(:hover) > .tree-more:not(:focus-visible) { opacity: 0.35; } }
 .chev { width: 14px; display: inline-grid; place-items: center; color: var(--muted); transition: transform 0.15s; }
 .chev.open { transform: rotate(90deg); }
 
@@ -155,6 +168,12 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .markdown h1:first-child, .markdown h2:first-child { margin-top: 0; }
 /* Preview renders a long note in sections (src/ui/Preview.tsx). A heading that starts a later section keeps its
    normal spacing, and sections off screen skip layout and painting until they are scrolled near. */
+.markdown img.note-img { max-width: 100%; height: auto; border-radius: var(--radius-sm); }
+.markdown img.note-img[data-state='loading'] { min-height: 120px; background: var(--surface-2); }
+.markdown img.note-img[data-state='missing'] {
+  display: inline-block; min-height: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--border-strong);
+  color: var(--muted); font-size: var(--text-sm);
+}
 .md-section { content-visibility: auto; contain-intrinsic-size: auto 600px; }
 .md-section + .md-section > :is(h1, h2, h3):first-child { margin-top: 1.4em; }
 .md-section > :last-child { margin-bottom: 0; }

@@ -145,8 +145,9 @@ test("GitHub sync: a brand-new empty repository gets the vault and Claude's inst
     await page.getByLabel(/^Name/).fill('Ideas/First');
     await page.getByRole('button', { name: 'Create' }).click();
     await connect(page);
-    await expect.poll(() => [...gh.files().keys()].sort()).toEqual(['CLAUDE.md', 'Ideas/First.md']);
+    await expect.poll(() => [...gh.files().keys()].sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'Ideas/First.md']);
     expect(gh.files().get('CLAUDE.md')).toContain('Claude/');
+    expect(gh.files().get('AGENTS.md')).toContain('ChatGPT/');
     await page.getByRole('button', { name: 'Done' }).click();
     await expect(page.getByRole('tree').getByRole('button', { name: 'CLAUDE' })).toBeVisible();
   });

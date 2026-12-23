@@ -1,12 +1,13 @@
 // Writes vault files with FileSystemSyncAccessHandle, for Safari versions where the main thread has OPFS but not
 // FileSystemFileHandle.createWritable. Sync access handles exist only inside dedicated workers, hence this file.
-// Messages: { id, vault, path, text } → { id, ok: true } | { id, ok: false, error }.
+// Messages: { id, vault, path, text } or { id, vault, path, bytes } → { id, ok: true } | { id, ok: false, error }.
 
 interface WriteRequest {
   id: number;
   vault: string;
   path: string;
-  text: string;
+  text?: string;
+  bytes?: Uint8Array;
 }
 
 interface SyncHandle {
@@ -20,7 +21,7 @@ const encoder = new TextEncoder();
 const scope = self as unknown as { onmessage: ((e: MessageEvent<WriteRequest>) => void) | null; postMessage(m: unknown): void };
 
 scope.onmessage = async (e) => {
-  const { id, vault, path, text } = e.data;
+  const { id, vault, path, text, bytes: raw } = e.data;
   let handle: SyncHandle | null = null;
   try {
     let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(vault, { create: true });
@@ -28,7 +29,7 @@ scope.onmessage = async (e) => {
     for (const seg of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(seg, { create: true });
     const file = await dir.getFileHandle(parts[parts.length - 1]!, { create: true });
     handle = await (file as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }).createSyncAccessHandle();
-    const bytes = encoder.encode(text);
+    const bytes = raw ?? encoder.encode(text ?? '');
     // Write over the old bytes first and cut the tail afterwards, so the file is never left empty mid-write.
     let written = 0;
     while (written < bytes.length) written += handle.write(bytes.subarray(written), { at: written });

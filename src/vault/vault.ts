@@ -2,6 +2,7 @@ import { sha256 } from '../storage/hash';
 import { ATLAS_DIR, TRASH_DIR, extname, isReserved, joinPath, normalizePath, splitPath } from '../storage/paths';
 import { FileExistsError, type StorageAdapter } from '../storage/types';
 import { parseTrashPath, type TrashItem } from './trash';
+import { ATTACHMENTS_DIR, MAX_IMAGE_BYTES, imageFileName, isImagePath } from '../notes/attachments';
 
 export interface NoteSnapshot {
   path: string;
@@ -37,6 +38,12 @@ export class NotACanvasError extends Error {
 export function assertCanvasPath(path: string): string {
   const p = normalizePath(path);
   if (!p.startsWith(`${CANVAS_DIR}/`) || extname(p).toLowerCase() !== CANVAS_EXT) throw new NotACanvasError(p);
+  return p;
+}
+
+function assertFolderPath(path: string): string {
+  const p = normalizePath(path);
+  if (isReserved(p)) throw new Error(`Path is inside a reserved ATLAS folder: ${p}`);
   return p;
 }
 
@@ -223,7 +230,7 @@ export class Vault {
       if (e.kind !== 'file') continue;
       const t = parseTrashPath(e.path);
       if (!t) continue;
-      const kind = t.original.startsWith(`${CANVAS_DIR}/`) ? 'canvas' : 'note';
+      const kind = t.original.startsWith(`${CANVAS_DIR}/`) ? 'canvas' : isImagePath(t.original) ? 'image' : 'note';
       const size = (await this.storage.stat(e.path)).size;
       items.push({ trashPath: e.path, original: t.original, trashedAt: t.trashedAt, kind, size });
     }
@@ -278,6 +285,141 @@ export class Vault {
         await this.storage.removeEmptyDir(d);
       } catch {
         /* not empty or already gone */
+      }
+    }
+  }
+
+  // ── Images (attachments) ─────────────────────────────────────────
+
+  /** Every image in the vault (outside .atlas and .trash). */
+  async listImages(): Promise<string[]> {
+    return (await this.storage.list()).filter((e) => e.kind === 'file' && isImagePath(e.path)).map((e) => e.path);
+  }
+
+  async readImage(path: string): Promise<Uint8Array> {
+    if (!isImagePath(path)) throw new Error(`Not an image: ${path}`);
+    return this.storage.readBytes(normalizePath(path));
+  }
+
+  /** Stores a new image in Attachments/ under a free name (never overwrites). Returns its path. */
+  async addImage(originalName: string, type: string, bytes: Uint8Array): Promise<string> {
+    if (bytes.length > MAX_IMAGE_BYTES) throw new Error(`Images can be up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB; this one is ${(bytes.length / 1024 / 1024).toFixed(1)} MB.`);
+    const name = imageFileName(originalName, type, this.now());
+    return withLock(ATTACHMENTS_DIR, async () => {
+      let path = joinPath(ATTACHMENTS_DIR, name);
+      if (await this.storage.exists(path)) path = await this.availablePath(path, 'copy');
+      await this.writeImageFile(path, bytes);
+      return path;
+    });
+  }
+
+  /** Writes an image at a path that does not exist yet (sync and import). */
+  async createImage(path: string, bytes: Uint8Array): Promise<void> {
+    const p = normalizePath(path);
+    if (!isImagePath(p)) throw new Error(`Not an image: ${path}`);
+    if (await this.storage.exists(p)) throw new FileExistsError(p);
+    await this.writeImageFile(p, bytes);
+  }
+
+  /** Replaces an image's bytes (sync: the copy on GitHub changed and this one did not). */
+  async replaceImage(path: string, bytes: Uint8Array): Promise<void> {
+    const p = normalizePath(path);
+    if (!isImagePath(p)) throw new Error(`Not an image: ${path}`);
+    await this.writeImageFile(p, bytes);
+  }
+
+  private async writeImageFile(p: string, bytes: Uint8Array): Promise<void> {
+    const existed = await this.storage.exists(p);
+    try {
+      await this.storage.writeBytes(p, bytes);
+    } catch (e) {
+      if (!existed) await this.storage.removeFile(p).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** Moves an image to the Trash. */
+  async trashImage(path: string): Promise<string> {
+    const p = normalizePath(path);
+    if (!isImagePath(p)) throw new Error(`Not an image: ${path}`);
+    return this.trashFile(p);
+  }
+
+  // ── Folders ──────────────────────────────────────────────────────
+
+  /** Creates an (empty) folder. Refuses reserved folders and folders that already exist. */
+  async createFolder(path: string): Promise<string> {
+    const p = assertFolderPath(path);
+    if (await this.folderExists(p)) throw new FileExistsError(p);
+    if (await this.storage.exists(p)) throw new FileExistsError(p);
+    await this.storage.makeDir(p);
+    return p;
+  }
+
+  /** Whether a folder exists (made empty, or with files beneath it). */
+  async folderExists(path: string): Promise<boolean> {
+    const p = normalizePath(path);
+    const i = p.lastIndexOf('/');
+    const parent = i < 0 ? '' : p.slice(0, i);
+    try {
+      return (await this.storage.list(parent)).some((e) => e.kind === 'directory' && e.path === p);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Every file inside a folder (notes and anything else), deepest folders included. */
+  async folderFiles(path: string): Promise<string[]> {
+    const p = assertFolderPath(path);
+    return (await this.storage.list(p)).filter((e) => e.kind === 'file').map((e) => e.path);
+  }
+
+  /**
+   * Moves or renames a folder with everything in it. Refuses to overwrite anything: if any destination file exists,
+   * nothing is moved. Returns the moves made (old path → new path), so links can follow.
+   */
+  async moveFolder(from: string, to: string): Promise<{ from: string; to: string }[]> {
+    const src = assertFolderPath(from);
+    const dst = assertFolderPath(to);
+    if (dst === src) return [];
+    if (dst.startsWith(`${src}/`)) throw new Error('A folder cannot be moved into itself.');
+    if ((await this.folderExists(dst)) || (await this.storage.exists(dst))) throw new FileExistsError(dst);
+    if (!(await this.folderExists(src))) throw new Error(`No folder “${src}”.`);
+    const files = await this.folderFiles(src);
+    const moves = files.map((f) => ({ from: f, to: dst + f.slice(src.length) }));
+    for (const m of moves) if (await this.storage.exists(m.to)) throw new FileExistsError(m.to);
+    await this.storage.makeDir(dst);
+    for (const m of moves) await this.storage.move(m.from, m.to);
+    // Keep empty subfolders, then remove the old ones (deepest first).
+    const dirs = (await this.storage.list(src)).filter((e) => e.kind === 'directory').map((e) => e.path);
+    for (const d of dirs) await this.storage.makeDir(dst + d.slice(src.length));
+    await this.removeDirs(src, dirs);
+    return moves;
+  }
+
+  /** Moves a folder's files to the Trash (one entry per file, restorable one by one) and removes the folder. */
+  async trashFolder(path: string): Promise<string[]> {
+    const p = assertFolderPath(path);
+    const stamp = timestamp(this.now()).replace(' ', '_');
+    const trashed: string[] = [];
+    for (const f of await this.folderFiles(p)) {
+      let dest = joinPath(TRASH_DIR, stamp, f);
+      if (await this.storage.exists(dest)) dest = await this.availablePath(dest, 'dup');
+      await this.storage.move(f, dest);
+      trashed.push(f);
+    }
+    const dirs = (await this.storage.list(p)).filter((e) => e.kind === 'directory').map((e) => e.path);
+    await this.removeDirs(p, dirs);
+    return trashed;
+  }
+
+  private async removeDirs(root: string, dirs: string[]): Promise<void> {
+    dirs.sort((a, b) => b.split('/').length - a.split('/').length);
+    for (const d of [...dirs, root]) {
+      try {
+        await this.storage.removeEmptyDir(d);
+      } catch {
+        /* not empty (something new arrived) or already gone: leave it */
       }
     }
   }

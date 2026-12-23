@@ -3,7 +3,7 @@ import type { Vault } from '../vault/vault';
 import { GitHubApi, RemoteMovedError } from '../sync/github';
 import { clearSyncConfig, loadSyncConfig, loadSyncState, parseRepo, saveSyncConfig, saveSyncState, type SyncConfig } from '../sync/config';
 import { syncOnce, type SyncResult } from '../sync/sync';
-import { CLAUDE_NOTE, CLAUDE_NOTE_PATH } from '../sync/claudeNote';
+import { AGENTS_NOTE, AGENTS_NOTE_PATH, CLAUDE_NOTE, CLAUDE_NOTE_PATH } from '../sync/claudeNote';
 
 export type SyncStatus =
   | { kind: 'off' }
@@ -109,16 +109,24 @@ export function useSync(vault: Vault | null, beforeSync: () => Promise<unknown>,
         if (!info.canPush) return 'The token can read but not write. Give it "Contents: Read and write" on this repository.';
         const cfg: SyncConfig = { owner: parsed.owner, repo: parsed.repo, branch: info.defaultBranch || 'main', token: t };
         await saveSyncConfig(vault, cfg);
-        // Tell Claude how to use the vault. Skipped if the repository already has one: it arrives with the first sync.
-        const remoteHasIt = await (async () => {
+        // Tell Claude and other agents how to use the vault. Each file is skipped if the repository already has one:
+        // it arrives with the first sync.
+        const remote = await (async () => {
           const api = new GitHubApi(cfg.owner, cfg.repo, cfg.token, cfg.branch);
           const head = await api.head();
-          return head ? (await api.files(head.treeSha)).some((f) => f.path === CLAUDE_NOTE_PATH) : false;
+          return new Set(head ? (await api.files(head.treeSha)).map((f) => f.path) : []);
         })();
-        if (!remoteHasIt && !(await vault.storage.exists(CLAUDE_NOTE_PATH))) {
-          await vault.create(CLAUDE_NOTE_PATH, CLAUDE_NOTE);
-          await hooks.current.afterLocalChange([CLAUDE_NOTE_PATH]);
+        const added: string[] = [];
+        for (const [path, text] of [
+          [CLAUDE_NOTE_PATH, CLAUDE_NOTE],
+          [AGENTS_NOTE_PATH, AGENTS_NOTE],
+        ] as const) {
+          if (!remote.has(path) && !(await vault.storage.exists(path))) {
+            await vault.create(path, text);
+            added.push(path);
+          }
         }
+        if (added.length) await hooks.current.afterLocalChange(added);
         config.current = cfg;
         setStatus({ kind: 'idle', repo: `${cfg.owner}/${cfg.repo}` });
         void syncNow();

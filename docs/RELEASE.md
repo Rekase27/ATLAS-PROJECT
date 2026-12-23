@@ -93,3 +93,13 @@ cache is never exported and is never the source of truth. Without it, opening is
   Don't host another app there that also writes a `vault` folder.
 - Notes kept in the Codespace address don't move automatically: Export there, Import here.
 - Rollback: revert the commit on `main` (the next deploy republishes the previous app), or re-run an older successful `deploy` job.
+
+## Hosting: Cloudflare Workers (set up 2026-12-23)
+
+ATLAS also runs at **https://atlas-project.5hyrpynhsm.workers.dev** (Cloudflare Workers with static assets; the owner
+connected `Rekase27/ATLAS-PROJECT` with Workers Builds). Every push to `main` builds with `npm run build` (base `/`) and
+deploys with `npx wrangler deploy`, using `wrangler.jsonc`. Unlike GitHub Pages, Cloudflare sends the headers in
+`public/_headers`, including `frame-ancestors 'none'`. Source maps are not uploaded (`public/.assetsignore`).
+
+The new address is a new origin: its vault starts empty. Connect GitHub sync there to `Rekase27/Atlas-vault` and every
+note comes back. GitHub Pages keeps running until the owner has moved to the new address.

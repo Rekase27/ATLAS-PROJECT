@@ -1,9 +1,9 @@
 import { strToU8, unzipSync, zipSync } from 'fflate';
 
-/** Zips text files (UTF-8, DEFLATE level 6). Keys are vault paths. */
-export function zipFiles(files: Record<string, string>): Uint8Array {
-  const input: Record<string, Uint8Array> = {};
-  for (const [path, text] of Object.entries(files)) input[path] = strToU8(text);
+/** Zips files: text as UTF-8 (DEFLATE level 6), bytes as they are (images are stored, already compressed). Keys are vault paths. */
+export function zipFiles(files: Record<string, string | Uint8Array>): Uint8Array {
+  const input: Record<string, Uint8Array | [Uint8Array, { level: 0 }]> = {};
+  for (const [path, data] of Object.entries(files)) input[path] = typeof data === 'string' ? strToU8(data) : [data, { level: 0 }];
   return zipSync(input, { level: 6 });
 }
 
