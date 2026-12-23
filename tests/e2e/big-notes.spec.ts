@@ -40,7 +40,9 @@ test('a very long note opens, previews in full, saves and is found by search', a
     // Edit at the end and save; search finds the new word straight away.
     await page.getByRole('button', { name: 'Edit' }).click();
     await editor.focus();
-    await page.keyboard.press('ControlOrMeta+End');
+    // The editor follows the platform: ⌘ on Apple devices (the iPad profile included), Ctrl elsewhere.
+    const apple = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.userAgent));
+    await page.keyboard.press(apple ? 'Meta+End' : 'Control+End');
     await page.keyboard.type(' quokka');
     await expect(page.getByTestId('save-status')).toHaveText('Saved', { timeout: 15_000 });
     await page.getByRole('tab', { name: 'Search' }).click();
