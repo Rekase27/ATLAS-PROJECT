@@ -97,7 +97,11 @@ export function QuickSwitcher({ open, title = 'Open note', paths, recents, onOpe
             role="option"
             aria-selected={i === active}
             className={i === active ? 'switcher-item active' : 'switcher-item'}
-            onMouseEnter={() => setActive(i)}
+            // Only a pointer that moves picks a row: a list redrawn under a resting pointer (while typing) must not
+            // steal the highlight from the best match, or Enter opens the wrong note.
+            onMouseMove={() => {
+              if (active !== i) setActive(i);
+            }}
             onClick={() => choose(it)}
           >
             {it.kind === 'note' ? (

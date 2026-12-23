@@ -178,6 +178,9 @@ The Notion copy added notes of 420,000 and 527,000 characters. Measured with `np
 - [x] Canvas note cards and text cards show images (shared `useVaultImages` hook with Preview; e2e)
 - [ ] Owner: in ChatGPT, Settings → Plugins → GitHub, give access to `Atlas-vault`; in Antigravity, open a clone of `Atlas-vault` as the workspace
 
+## Fixes (2026-12-23)
+- [x] Quick switcher: a list redrawn under a resting pointer took the highlight from the best match, so Enter could open or create the wrong note (failed every time in Chromium, now and then in WebKit). Rows now follow pointer movement only
+
 ## Deferred (after MVP)
 - Plugins, publishing, collaboration, native iCloud sync, version history
 
