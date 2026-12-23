@@ -12,5 +12,8 @@
   "workers_dev": true,
   // Per-version preview addresses would each be another origin with its own (empty) vault; keep one address.
   "preview_urls": false,
+  // Pull requests build a branch preview (`npx wrangler preview`), which needs this block. A preview is a separate
+  // address with its own empty vault: for trying a change, not for real notes.
+  "previews": {},
   "observability": { "enabled": true }
 }
