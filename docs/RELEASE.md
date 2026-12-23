@@ -61,7 +61,7 @@ cache is never exported and is never the source of truth. Without it, opening is
 ## 4. Real iPad
 
 - [ ] Install from Safari (Share → Add to Home Screen); icon, launch colour, status bar in light and dark.
-- [ ] Notes survive closing the app, a reboot and an update of the app (service-worker cache v2).
+- [ ] Notes survive closing the app, a reboot and an update of the app (service-worker cache v4).
 - [ ] Split View, Slide Over and Stage Manager sizes; portrait and landscape.
 - [ ] Magic Keyboard shortcuts (⌘N and ⌥⌘N, ⌘O, ⌘K, ⇧⌘I) in Safari and in the installed app.
 - [ ] Pencil: Scribble in the editor and in fields; drawing on canvas.
@@ -69,12 +69,30 @@ cache is never exported and is never the source of truth. Without it, opening is
 
 ## 5. Hosting (needs approval before anything is deployed)
 
-- [ ] A stable HTTPS address: the vault belongs to the address, so it must not change between releases.
-- [ ] The CSP sent as an HTTP header (same value as the `<meta>` tag) **plus** `frame-ancestors 'none'`, which a meta tag cannot set.
-- [ ] Headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
-- [ ] `sw.js` and `index.html` served with `Cache-Control: no-cache`, so updates reach installed apps; hashed assets can be cached for a long time.
-- [ ] `CACHE` in `public/sw.js` bumped when the shell changes.
-- [ ] Rollback plan: the previous build kept, and the way to switch back written down.
+Checked on Cloudflare (https://atlas-project.5hyrpynhsm.workers.dev) on 2026-12-23 with Cloudflare's URL Scanner
+(an unlisted scan of the live page; it reads the real response headers). GitHub Pages cannot send headers.
+
+- [x] A stable HTTPS address: the vault belongs to the address, so it must not change between releases.
+- [x] The CSP sent as an HTTP header (same value as the `<meta>` tag) **plus** `frame-ancestors 'none'`, which a meta tag cannot set. Also `X-Frame-Options: DENY`.
+- [x] Headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+- [x] The page itself is revalidated on every load (`Cache-Control: public, max-age=0, must-revalidate`), so updates reach installed apps; hashed assets are cached for a year (`immutable`).
+- [x] `CACHE` in `public/sw.js` bumped when the shell changes (v4 on 2026-12-23: folders, images, the big-note editor chunk).
+- [x] Rollback plan: below.
+
+### Rollback (if a release breaks something)
+
+Notes are never at risk from a rollback: they live in the iPad's storage and in `Atlas-vault`, not in the app's build.
+Only the app's code goes back.
+
+1. **Cloudflare (main address):** Cloudflare keeps every deployed version. Dashboard → Workers & Pages → `atlas-project`
+   → Deployments → pick the last good version → **Rollback**. It takes effect in seconds; the next merge to `main`
+   deploys again as usual. (Through the API: `POST /accounts/{account_id}/workers/scripts/atlas-project/deployments`
+   with the earlier version at 100%.)
+2. **GitHub Pages:** revert the bad merge on GitHub (the pull request's **Revert** button, then merge the revert). CI
+   tests and redeploys the previous code. The same revert also reaches Cloudflare.
+3. **Installed apps** pick up the rolled-back version the next time they open online (the page is revalidated on every
+   load). If an installed app still shows the bad version, close it fully and open it again.
+4. Write down what broke in `docs/BACKLOG.md`, fix it on a branch, and release again through a pull request.
 
 ## 6. After release
 
