@@ -5,6 +5,7 @@ import { History } from '../../canvas/history';
 import { arrangeGrid, arrangeStack, snap } from '../../canvas/layout';
 import { bounds, newId, nodesInGroup, parseCanvas, removeNodes, serializeCanvas, type CanvasDoc, type CanvasNode, type Rect } from '../../canvas/model';
 import { renderNote } from '../../notes/markdown';
+import { useVaultImages, type LoadImage } from '../vaultImages';
 import type { NoteIndex } from '../../notes/noteIndex';
 import { noteTitle } from '../../vault/tree';
 import type { NoteSnapshot, Vault } from '../../vault/vault';
@@ -27,6 +28,8 @@ interface Props {
   onToast: (msg: string) => void;
   /** Offer to turn a connection between two note cards into a named relationship (explicit, confirmed). */
   onPromote: (from: string, to: string) => void;
+  /** Loads images that note and text cards show. */
+  loadImage?: LoadImage | undefined;
 }
 
 type Gesture =
@@ -61,6 +64,8 @@ export function CanvasView(p: Props) {
   const history = useRef(new History<CanvasDoc>());
   const [, force] = useState(0);
   const container = useRef<HTMLDivElement>(null);
+  // Images in note and text cards (rendered as <img data-vault-ref>), loaded from the vault.
+  useVaultImages(container, p.loadImage, [doc, p.indexVersion, editing]);
   const pointers = useRef(new Map<number, { x: number; y: number; type: string }>());
   const gesture = useRef<Gesture | null>(null);
   const docRef = useRef(doc);
@@ -426,7 +431,7 @@ export function CanvasView(p: Props) {
       body = exists ? (
         <>
           <div className="card-title">{noteTitle(n.file!)}</div>
-          <div className="card-body markdown" dangerouslySetInnerHTML={{ __html: htmlFor(n.file!) }} />
+          <div className="card-body markdown" data-note-path={n.file} dangerouslySetInnerHTML={{ __html: htmlFor(n.file!) }} />
         </>
       ) : (
         <div className="card-missing">

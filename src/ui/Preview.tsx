@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useVaultImages } from './vaultImages';
 import { noteSections, renderSection } from '../notes/markdown';
 import type { LinkResolver } from '../notes/links';
 
@@ -29,14 +30,6 @@ export function sameTitle(heading: string, title: string): boolean {
   const norm = (t: string) => t.replace(LEADING_SYMBOLS, '').replace(/\s+/g, ' ').trim().toLowerCase();
   const h = norm(heading);
   return h !== '' && h === norm(title);
-}
-
-function decodeRef(ref: string): string {
-  try {
-    return decodeURIComponent(ref);
-  } catch {
-    return ref;
-  }
 }
 
 /** Characters rendered before the first paint: about two screens, so the top of the note shows at once. */
@@ -95,28 +88,7 @@ export function Preview({ content, title, resolver, onOpen, onCreate, onTag, loa
   }, [cached, sections, content, resolver, title]);
 
   // Images from the vault: the renderer leaves their path in data-vault-ref; fill in a URL once loaded.
-  useEffect(() => {
-    const root = box.current;
-    if (!root) return;
-    for (const img of root.querySelectorAll<HTMLImageElement>('img[data-vault-ref]:not([data-state])')) {
-      img.dataset.state = 'loading';
-      const ref = img.dataset.vaultRef ?? '';
-      const embed = img.hasAttribute('data-embed');
-      void (load.current?.(ref, embed) ?? Promise.resolve(null))
-        .catch(() => null)
-        .then((url) => {
-          if (!img.isConnected) return;
-          if (url) {
-            img.src = url;
-            img.dataset.state = 'ready';
-          } else {
-            img.dataset.state = 'missing';
-            img.title = `Image not found: ${decodeRef(ref)}`;
-            if (!img.alt) img.alt = `Image not found: ${decodeRef(ref)}`;
-          }
-        });
-    }
-  }, [html]);
+  useVaultImages(box, loadImage ? (ref, embed) => load.current!(ref, embed) : undefined, [html]);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const a = (e.target as HTMLElement).closest('a');

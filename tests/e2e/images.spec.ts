@@ -48,3 +48,37 @@ test('images: pick, drop and show in Preview, stored in Attachments', async ({ b
     await expect(page.getByTestId('preview').getByRole('img', { name: 'Image not found: nowhere.png' })).toBeVisible();
   });
 });
+
+test('images show on canvas note cards and text cards', async ({ browser, baseURL }) => {
+  await withPersistentContext(browser, baseURL!, async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('vault', { create: true });
+      dir = await dir.getDirectoryHandle('Trip', { create: true });
+      const w = await (await dir.getFileHandle('sea.png', { create: true })).createWritable();
+      await w.write(bytes);
+      await w.close();
+    }, PNG.toString('base64'));
+    await writeVaultFile(page, 'Trip/Day one.md', '# Day one\n\n![](sea.png)\n');
+    await writeVaultFile(
+      page,
+      '.atlas/canvas/Board.canvas',
+      JSON.stringify({
+        nodes: [
+          { id: 'a', type: 'file', file: 'Trip/Day one.md', x: 0, y: 0, width: 320, height: 240 },
+          { id: 'b', type: 'text', text: '![[sea.png]]', x: 400, y: 0, width: 240, height: 200 },
+        ],
+        edges: [],
+      }),
+    );
+    await page.reload();
+    await page.getByRole('tab', { name: 'Canvas' }).click();
+    await page.getByRole('list', { name: 'Canvases' }).getByRole('button', { name: 'Board' }).click();
+    const imgs = page.locator('.canvas-node img.note-img');
+    await expect(imgs).toHaveCount(2);
+    for (const img of await imgs.all()) await expect(img).toHaveAttribute('data-state', 'ready');
+  });
+});

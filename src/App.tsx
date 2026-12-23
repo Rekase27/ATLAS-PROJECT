@@ -1204,6 +1204,7 @@ export function App() {
                 onSaveError={onSaveError}
                 onToast={setToast}
                 onPromote={(from, to) => void startPromote(from, to)}
+                loadImage={loadImage}
               />
             </>
           ) : (
