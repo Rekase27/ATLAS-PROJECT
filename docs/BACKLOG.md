@@ -37,7 +37,8 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Accessible structure: landmarks, tree roles, native modal dialogs, focus-visible rings
 - [!] Real-iPad check: Safari may reserve ⌘N for "new window"; split-view sizes; Pencil and touch feel
 - [-] Multiple vaults / vault switcher: deferred (single device vault for MVP)
-- [-] Folder create/rename, drag-and-drop in the tree: Milestone 3 (with rename and link updates)
+- [x] Folder create, rename/move and move to Trash: done 2026-12-23 (folder ⋯ actions)
+- [-] Drag-and-drop in the tree: deferred
 - [x] Tree keyboard navigation with arrow keys: done in Milestone 9
 
 ## Milestone 3: Markdown note engine
@@ -55,9 +56,10 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Rename / move with optional link updates (preview of affected notes, conflict-safe writes, author's link style kept)
 - [x] Link index derived from files; "Rebuild index" in Settings
 - [x] Index is held in memory, cached in `.atlas/index-cache.json` for fast launches, and rebuilt from the files on every launch.
-- [-] Embeds render as links; transclusion and image display are deferred (needs an attachment design)
-- [-] Rich editor (syntax highlighting, live preview): decided 2026-12-17 to keep the textarea for v1. It works with Scribble, dictation and the iPad keyboard natively; CodeMirror would add weight and input risk on iPad. Revisit after real-device use.
-- [-] Folder create/rename/delete as standalone actions (notes can be moved into new folders via rename)
+- [x] Image embeds (`![[name.png]]`) and Markdown images show in Preview: done 2026-12-23
+- [-] Note embeds (`![[Note]]`) still render as links; transclusion deferred
+- [-] Rich editor (syntax highlighting, live preview): decided 2026-12-17 to keep the textarea for v1 (Scribble, dictation and the iPad keyboard work natively). Since 2026-12-23 only notes of 100,000+ characters use CodeMirror, for speed; syntax colouring stays deferred
+- [x] Folder create/rename/delete as standalone actions: done 2026-12-23
 - [x] iOS Smart Punctuation: curly-quoted frontmatter values are read like straight ones (unit test)
 - [ ] Real-iPad check: on-screen keyboard behaviour around the editor
 
@@ -93,7 +95,8 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Fixed: canvas shortcuts (⌘A, Delete, arrows) didn't work after tapping a toolbar button. Pointer capture failures no longer break gestures
 - [x] Promote a visual connection to a real relationship: done in Milestone 6
 - [-] Edge labels and colours editing UI (labels from other tools are displayed and kept)
-- [-] Embedding images/PDFs on the canvas (needs the attachment design)
+- [x] Images on canvas cards: done 2026-12-23
+- [-] PDFs on the canvas: deferred
 - [ ] Real-iPad check: pinch and Pencil feel, Safari's own pinch-zoom/gesture conflicts, performance with many note cards
 
 ## Milestone 6: Knowledge graph
@@ -121,7 +124,8 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Performance (2,000 notes, Codespace CPU): export 0.8 s (0.6 MB zip), import plan 0.06 s + write 0.17 s, vault check 0.6 s
 - [ ] Real-iPad check: Share sheet saves the zip to Files; picker imports from Files / iCloud Drive; Home Screen vs Safari; real quota numbers
 - [-] iCloud sync: deferred until a native-wrapper spike is approved and tested on devices
-- [-] Partial exports, encrypted zips, attachments, automatic trash expiry (non-goals for now)
+- [x] Images are included in backups and imports: done 2026-12-23
+- [-] Partial exports, encrypted zips, automatic trash expiry (non-goals for now)
 
 ## Milestone 8: AI knowledge assistant
 - [x] Provider: hand-off to the user's own Claude app (Share sheet or Copy) — no key, no network, no paid service. An API-key target stays possible later behind the `AskTarget` seam (needs approval: paid, and a wider CSP)
@@ -187,5 +191,5 @@ The Notion copy added notes of 420,000 and 527,000 characters. Measured with `np
 ## After Milestone 10: Claude's second brain (2026-12-18)
 - [x] GitHub sync (owner approved): vault ↔ private repository via the Git Data API; three-way merge with conflict copies; remote deletions to the Trash; batched commits; refuses public repos; syncs on open, on leaving, every minute while visible, and on Sync now (unit + e2e with a fake GitHub)
 - [x] `CLAUDE.md` with conventions for Claude (notes in `Claude/`, never delete, never touch `.atlas/`), created on first connect
-- [ ] Owner: create the private repository and the token, then connect in Settings → Sync with GitHub
+- [x] Owner created `Rekase27/Atlas-vault` and the token and connected (2026-12-22)
 - [ ] Later: sync only changed files instead of reading every note each time (fine for small vaults; slow past a few thousand notes)

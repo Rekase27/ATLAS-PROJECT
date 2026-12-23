@@ -1,5 +1,6 @@
 // ATLAS service worker — app-shell caching only. It never caches or touches vault data.
-const CACHE = 'atlas-shell-v3'; // v3: works under any base path (GitHub Pages serves ATLAS from /ATLAS-PROJECT/)
+const CACHE = 'atlas-shell-v4'; // v4 (2026-12-23): new shell (folders, images, big-note editor chunk); drops old cached assets.
+// v3: works under any base path (GitHub Pages serves ATLAS from /ATLAS-PROJECT/)
 // The folder this worker is served from: '/' locally, '/ATLAS-PROJECT/' on GitHub Pages.
 const BASE = new URL('./', self.location).pathname;
 const PRECACHE = ['', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'].map((p) => BASE + p);
