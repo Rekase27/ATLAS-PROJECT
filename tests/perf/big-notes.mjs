@@ -70,19 +70,28 @@ async function step(label, fn) {
 let t = Date.now();
 const editor = p.getByRole('textbox', { name: 'Note text' });
 await step('open', async () => {
+  // Measured in the page, from the tap to the first frame that shows the note's text.
+  const shown = p.evaluate(
+    () =>
+      new Promise((res) => {
+        const t0 = performance.now();
+        const ready = () => (document.querySelector('textarea.editor-input')?.value.length ?? 0) > 1000 || !!document.querySelector('.big-editor .cm-line');
+        const tick = () => (ready() ? requestAnimationFrame(() => res(Math.round(performance.now() - t0))) : requestAnimationFrame(tick));
+        tick();
+      }),
+  );
   await tree.getByRole('treeitem', { name: /^Big spec$/ }).click();
+  r.openEditMs = await shown;
   await editor.waitFor();
-  await p.waitForFunction(() => document.querySelector('textarea.editor-input')?.value.length > 1000);
-  r.openEditMs = Date.now() - t;
 });
 
 // Typing: time from key press to the next painted frame, for 20 keys at the end of the note.
 await editor.click();
 await p.keyboard.press('ControlOrMeta+End');
 r.keyMs = await p.evaluate(async () => {
-  const ta = document.querySelector('textarea.editor-input');
+  const ta = document.querySelector('textarea.editor-input') ?? document.querySelector('.big-editor .cm-content');
   ta.focus();
-  ta.selectionStart = ta.selectionEnd = ta.value.length;
+  if ('selectionStart' in ta) ta.selectionStart = ta.selectionEnd = ta.value.length;
   const times = [];
   for (let i = 0; i < 20; i++) {
     const t0 = performance.now();
@@ -130,6 +139,7 @@ await step('back to edit', async () => {
 t = Date.now();
 await tree.getByRole('treeitem', { name: 'Other note 1', exact: true }).click();
 await p.waitForFunction(() => document.querySelector('textarea.editor-input')?.value.startsWith('# Other 1'));
+r.editor = 'checked';
 r.switchToSmallMs = Date.now() - t;
 
 // Search for a word that appears in every section.

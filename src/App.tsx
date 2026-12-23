@@ -22,6 +22,7 @@ import { dismissInstallHint, installHintDismissed, isAppleTouchBrowser, runningI
 import { InstallGuideDialog, StorageFixDialog } from './ui/InstallHelp';
 import { Inspector } from './ui/Inspector';
 import { NotePane, type ViewMode } from './ui/NotePane';
+import { BIG_NOTE_CHARS, prefetchBigEditor } from './ui/Editor';
 import { QuickSwitcher } from './ui/QuickSwitcher';
 import { SearchPanel } from './ui/SearchPanel';
 import { SettingsPanel } from './ui/SettingsPanel';
@@ -185,6 +186,8 @@ export function App() {
         }
       }
       performance.mark('atlas:index-fresh');
+      // A vault with huge notes gets the editor for them ahead of time (and so has it offline).
+      if (fresh.paths.some((p) => (fresh.get(p)?.content.length ?? 0) >= BIG_NOTE_CHARS)) prefetchBigEditor();
       setIndex(fresh);
       setIndexVersion((v) => v + 1);
       void vault.writeIndexCache(fresh.toCache()).catch(() => null);
@@ -1204,6 +1207,7 @@ export function App() {
                 onSaveError={onSaveError}
                 onToast={setToast}
                 onPromote={(from, to) => void startPromote(from, to)}
+                loadImage={loadImage}
               />
             </>
           ) : (

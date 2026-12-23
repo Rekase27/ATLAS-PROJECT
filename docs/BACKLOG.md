@@ -166,7 +166,7 @@ The Notion copy added notes of 420,000 and 527,000 characters. Measured with `np
 - [x] Notes over 50,000 characters are indexed for search by their distinct words (same matches, scores ignore repeats): 75 → ~10 ms per update
 - [x] e2e: a 300,000-character note opens, previews in full, saves and is found by search
 - [ ] Real-iPad check: open, scroll and edit the NEXUS handover; Preview of it
-- [-] Opening a huge note in the editor still lays out the whole text (~350 ms here). The fix is a virtualized editor such as CodeMirror, deferred on 2026-12-17; revisit if the iPad check shows it is too slow
+- [x] Huge notes (≥ 100,000 characters) open in a CodeMirror 6 editor that lays out only the lines on screen (owner chose "only for huge notes", 2026-12-23). Loaded on demand (88 kB gzipped, not in the main bundle; downloaded ahead when the vault has a huge note, so it works offline; falls back to the text box if it cannot load). Normal notes keep the plain text box. NEXUS handover: open in Edit 200 → 95 ms, back from Preview 250 → 110 ms, typing unchanged (17 ms). Paste, drop and the image picker work in both (e2e)
 
 ## Folders, images and other agents (2026-12-23)
 - [x] Folders: New folder (Files header); a folder's ⋯ (or ⇧F10) adds a note or folder inside, renames or moves it (links from outside updated after confirmation, canvas cards follow, never overwrites), or moves it to the Trash file by file (unit + e2e)
@@ -175,8 +175,11 @@ The Notion copy added notes of 420,000 and 527,000 characters. Measured with `np
 - [x] Images take part in GitHub sync (as bytes, three-way like notes, conflict copies, deletions to the Trash), backups (stored uncompressed, verified by SHA-256 of the bytes) and import; storage moves are byte-safe
 - [x] `AGENTS.md` for ChatGPT/Codex, Antigravity and Cursor, created on connect beside `CLAUDE.md`; added to the owner's vault
 - [x] Hosting prepared: `public/_headers` (CSP with `frame-ancestors 'none'` and the other headers; unit test keeps it equal to the meta CSP) and Cloudflare Pages steps in `docs/RELEASE.md`. Not set up: needs the owner's account and approval
-- [ ] Canvas note cards do not show images yet
+- [x] Canvas note cards and text cards show images (shared `useVaultImages` hook with Preview; e2e)
 - [ ] Owner: in ChatGPT, Settings → Plugins → GitHub, give access to `Atlas-vault`; in Antigravity, open a clone of `Atlas-vault` as the workspace
+
+## Fixes (2026-12-23)
+- [x] Quick switcher: a list redrawn under a resting pointer took the highlight from the best match, so Enter could open or create the wrong note (failed every time in Chromium, now and then in WebKit). Rows now follow pointer movement only
 
 ## Deferred (after MVP)
 - Plugins, publishing, collaboration, native iCloud sync, version history

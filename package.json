@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "ATLAS \u2014 visual knowledge environment (iPad-first PWA)",
+  "description": "ATLAS — visual knowledge environment (iPad-first PWA)",
   "scripts": {
     "dev": "vite",
     "build": "npm run typecheck && vite build",
@@ -17,6 +17,9 @@
     "test:perf:big": "node tests/perf/big-notes.mjs"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.4",
     "d3-force": "^3.0.1",
     "fflate": "^0.8.4",
     "micromark": "^4.0.3",

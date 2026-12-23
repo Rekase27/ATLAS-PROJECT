@@ -39,7 +39,8 @@ the owner's vault, run locally with `ATLAS_BIG_FILE` and never committed). Befor
 | Longest freeze while autosaving | 104 ms → **42 ms** | 50 ms |
 | Longest freeze when edits pause (search entry refreshed once, 1.5 s later) | (was part of every save) → **59–75 ms** | 100 ms |
 | A key press, on screen | 17 ms (unchanged) | 33 ms |
-| Open the note in the editor | ~350 ms (unchanged: laying out half a million characters in a plain text field) | 700 ms |
+| Open the note in the editor (from the tap to the text on screen) | 200 → **95 ms** (CodeMirror for notes ≥ 100,000 characters) | 200 ms |
+| Back to Edit from Preview | 250 → **110 ms** | 200 ms |
 | Search results on screen | 62 ms | 200 ms |
 
 Later launches start from `.atlas/index-cache.json` (the note text and hashes, about the size of the notes), then
