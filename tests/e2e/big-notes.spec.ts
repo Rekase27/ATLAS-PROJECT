@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { withPersistentContext, writeVaultFile } from './helpers';
+import { readVaultFile, withPersistentContext, writeVaultFile } from './helpers';
 
 /** About 300,000 characters in 600 sections, like a long spec copied from Notion. */
 function longNote(): string {
@@ -22,8 +22,10 @@ test('a very long note opens, previews in full, saves and is found by search', a
     await page.reload();
     const tree = page.getByRole('tree', { name: 'Notes' });
     await tree.getByRole('treeitem', { name: 'Long spec', exact: true }).click();
+    // A note this long opens in the editor that lays out only what is on screen.
     const editor = page.getByRole('textbox', { name: 'Note text' });
-    await expect(editor).toHaveValue(/The last line of the note\./);
+    await expect(page.getByTestId('big-editor')).toBeVisible();
+    await expect(editor).toContainText('Long spec');
 
     // Preview shows the top at once and the rest shortly after; links in later sections work.
     await page.getByRole('button', { name: 'Preview' }).click();
@@ -46,8 +48,18 @@ test('a very long note opens, previews in full, saves and is found by search', a
     await expect(page.locator('.result').filter({ hasText: 'Long spec' })).toBeVisible();
 
     // The saved text is what is on disk.
-    await page.reload();
+    await expect.poll(async () => (await readVaultFile(page, 'Long spec.md'))?.endsWith('The last line of the note.\n quokka')).toBe(true);
+    // Images go in at the caret here too.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEElEQVR4nGP4z8DAwMDAAAAJ/gH/4Hk8sQAAAABJRU5ErkJggg==', 'base64');
+    await page.getByRole('tab', { name: 'Files' }).click();
     await tree.getByRole('treeitem', { name: 'Long spec', exact: true }).click();
-    await expect(editor).toHaveValue(/note\.\n quokka$/);
+    await expect(page.getByTestId('big-editor')).toBeVisible();
+    await page.locator('input[type=file][accept="image/*"]').setInputFiles({ name: 'map.png', mimeType: 'image/png', buffer: png });
+    await expect(page.getByTestId('save-status')).toHaveText('Saved', { timeout: 15_000 });
+    await expect.poll(async () => (await readVaultFile(page, 'Long spec.md'))?.endsWith(' quokka\n![](/Attachments/map.png)')).toBe(true);
+
+    // Short notes keep the plain text box.
+    await tree.getByRole('treeitem', { name: 'Short', exact: true }).click();
+    await expect(page.locator('textarea.editor-input')).toHaveValue('# Short\n');
   });
 });

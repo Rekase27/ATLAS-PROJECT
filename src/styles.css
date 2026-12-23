@@ -484,6 +484,16 @@ label.btn { cursor: pointer; }
   font-family: var(--font-ui); font-size: 17px; line-height: 1.7; caret-color: var(--accent);
 }
 .editor-input:focus, .editor-input:focus-visible { outline: none; }
+/* Very long notes (src/ui/BigEditor.tsx): a fixed-height scroller, so only the lines on screen are laid out. */
+.big-editor { height: 75vh; min-height: 0; overflow: hidden; }
+.big-editor .cm-editor { height: 100%; background: transparent; color: var(--fg); }
+.big-editor .cm-editor.cm-focused { outline: none; }
+.big-editor .cm-scroller { font-family: var(--font-ui); font-size: 17px; line-height: 1.7; overflow: auto; }
+.big-editor .cm-content { padding: 0; caret-color: var(--accent); }
+.big-editor .cm-line { padding: 0; }
+.big-editor .cm-cursor { border-left-color: var(--accent); }
+.big-editor .cm-selectionBackground, .big-editor .cm-focused .cm-selectionBackground { background: var(--accent-soft) !important; }
+.big-editor.loading { color: var(--muted); }
 .markdown { font-size: 17px; line-height: 1.7; }
 .markdown h1, .markdown h2, .markdown h3 { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.008em; }
 .markdown blockquote { border-left-color: var(--accent); }
