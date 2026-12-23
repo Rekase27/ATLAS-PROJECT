@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { readVaultFile, withPersistentContext, writeVaultFile } from './helpers';
+
+/** The ⋯ button of one folder row. */
+const folderActions = (page: Page, name: string) =>
+  page.locator('li.tree-folder', { has: page.getByRole('button', { name, exact: true }) }).last().getByRole('button', { name: 'Folder actions' });
 
 test('folders: create, add a note inside, rename with links kept, and move to Trash', async ({ browser, baseURL }) => {
   await withPersistentContext(browser, baseURL!, async (ctx) => {
@@ -14,12 +19,12 @@ test('folders: create, add a note inside, rename with links kept, and move to Tr
 
     // An empty folder from the Files header.
     await page.getByRole('button', { name: 'New folder' }).click();
-    await page.getByRole('dialog', { name: 'New folder' }).getByLabel('Name').fill('Ideas');
+    await page.getByRole('dialog', { name: 'New folder' }).getByLabel('Folder name').fill('Ideas');
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(tree.getByRole('button', { name: 'Ideas', exact: true })).toBeVisible();
 
     // A note inside it, from the folder's actions.
-    await page.getByRole('button', { name: 'Actions for folder Ideas' }).click();
+    await folderActions(page, 'Ideas').click();
     await page.getByRole('button', { name: 'New note in this folder' }).click();
     const newNote = page.getByRole('dialog', { name: 'New note' }).getByLabel('Name');
     await expect(newNote).toHaveValue('Ideas/Untitled');
@@ -29,9 +34,9 @@ test('folders: create, add a note inside, rename with links kept, and move to Tr
     await expect.poll(() => readVaultFile(page, 'Ideas/First idea.md')).toBe('# First idea\n');
 
     // Rename a folder: the link from outside follows.
-    await page.getByRole('button', { name: 'Actions for folder Specs' }).click();
+    await folderActions(page, 'Specs').click();
     await page.getByRole('button', { name: 'Rename or move', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Rename or move folder' }).getByLabel(/^New name/).fill('NEXUS/Specs');
+    await page.getByRole('dialog', { name: 'Rename or move folder' }).getByLabel(/^Folder name/).fill('NEXUS/Specs');
     await page.getByRole('button', { name: 'Rename', exact: true }).click();
     await expect(page.getByText(/1 note\(s\) outside the folder link to notes in “Specs”/)).toBeVisible();
     await page.getByRole('button', { name: 'Move and update links' }).click();
@@ -41,7 +46,7 @@ test('folders: create, add a note inside, rename with links kept, and move to Tr
     await expect(tree.getByRole('button', { name: 'NEXUS', exact: true })).toBeVisible();
 
     // Move a folder to the Trash; its note can be restored.
-    await page.getByRole('button', { name: 'Actions for folder Ideas' }).click();
+    await folderActions(page, 'Ideas').click();
     await page.getByRole('button', { name: 'Move to Trash' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Move to Trash' }).click();
     await expect(page.getByText(/Moved folder “Ideas” to Trash \(1 file\)/)).toBeVisible();

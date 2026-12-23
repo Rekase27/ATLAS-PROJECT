@@ -31,6 +31,10 @@ export interface StorageAdapter {
   readText(path: string): Promise<string>;
   /** Writes (creating parent directories). Overwrites if present — callers must guard. */
   writeText(path: string, content: string): Promise<void>;
+  /** The file's bytes (images and other attachments). */
+  readBytes(path: string): Promise<Uint8Array>;
+  /** Writes bytes (creating parent directories). Overwrites if present — callers must guard. */
+  writeBytes(path: string, bytes: Uint8Array): Promise<void>;
   exists(path: string): Promise<boolean>;
   stat(path: string): Promise<FileStat>;
   /** Recursively lists files and directories under dir ('' = root). */

@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import { sha256 } from '../storage/hash';
+import { sha256, sha256Bytes } from '../storage/hash';
 import type { Vault } from '../vault/vault';
 import { zipFiles } from './zip';
 
@@ -25,7 +25,7 @@ export function exportFileName(now: Date): string {
   return `ATLAS-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.zip`;
 }
 
-/** Builds the export zip of every note and canvas (never the trash) and verifies it before returning. */
+/** Builds the export zip of every note, canvas and image (never the trash) and verifies it before returning. */
 export async function buildExport(
   vault: Vault,
   now: Date,
@@ -33,7 +33,7 @@ export async function buildExport(
   /** Extra files to include, e.g. editor text that could not be saved. */
   extra: Record<string, string> = {},
 ): Promise<{ bytes: Uint8Array; fileName: string; manifest: ExportManifest }> {
-  const files: Record<string, string> = {};
+  const files: Record<string, string | Uint8Array> = {};
   const manifest: ExportManifest = { format: 'atlas-export', version: 1, exportedAt: now.toISOString(), app, files: [] };
   // Note or canvas is decided by which list a path came from, never by its extension's case.
   const canvases = new Set(await vault.listCanvases());
@@ -42,6 +42,11 @@ export async function buildExport(
     const snap = canvases.has(path) ? await vault.readCanvas(path) : await vault.read(path);
     files[path] = snap.content;
     manifest.files.push({ path, size: new TextEncoder().encode(snap.content).length, sha256: snap.hash });
+  }
+  for (const path of (await vault.listImages()).sort()) {
+    const bytes = await vault.readImage(path);
+    files[path] = bytes;
+    manifest.files.push({ path, size: bytes.length, sha256: await sha256Bytes(bytes) });
   }
   for (const [path, content] of Object.entries(extra)) {
     files[path] = content;
@@ -63,11 +68,10 @@ export async function verifyExport(bytes: Uint8Array, manifest: ExportManifest):
     return manifest.files[0]?.path ?? MANIFEST_PATH;
   }
   if (!entries[MANIFEST_PATH]) return MANIFEST_PATH;
-  const decoder = new TextDecoder();
   for (const f of manifest.files) {
     const data = entries[f.path];
     if (!data || data.length !== f.size) return f.path;
-    if ((await sha256(decoder.decode(data))) !== f.sha256) return f.path;
+    if ((await sha256Bytes(data)) !== f.sha256) return f.path;
   }
   return null;
 }

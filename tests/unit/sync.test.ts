@@ -1,24 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryStorage } from '../../src/storage/memory';
 import { Vault } from '../../src/vault/vault';
-import { gitBlobSha, isSyncedPath, syncOnce, type SyncState } from '../../src/sync/sync';
+import { gitBlobSha, gitBlobShaBytes, isSyncedPath, syncOnce, type SyncState } from '../../src/sync/sync';
 import { RemoteMovedError, type Change, type Remote, type RemoteFile, type RemoteHead } from '../../src/sync/github';
 import { parseRepo } from '../../src/sync/config';
 
 /** In-memory stand-in for a GitHub branch. */
 class FakeRemote implements Remote {
-  files_ = new Map<string, string>(); // path -> content
+  files_ = new Map<string, string | Uint8Array>(); // path -> content
   commits = 0;
   moveNext = false;
   private headId = 0;
   async head(): Promise<RemoteHead | null> {
     return this.files_.size || this.headId ? { commitSha: `c${this.headId}`, treeSha: `t${this.headId}` } : null;
   }
+  private static sha(c: string | Uint8Array) {
+    return typeof c === 'string' ? gitBlobSha(c) : gitBlobShaBytes(c);
+  }
   async files(): Promise<RemoteFile[]> {
-    return Promise.all([...this.files_].map(async ([path, c]) => ({ path, sha: await gitBlobSha(c) })));
+    return Promise.all([...this.files_].map(async ([path, c]) => ({ path, sha: await FakeRemote.sha(c) })));
   }
   async read(sha: string): Promise<string> {
-    for (const c of this.files_.values()) if ((await gitBlobSha(c)) === sha) return c;
+    for (const c of this.files_.values()) if ((await FakeRemote.sha(c)) === sha) return typeof c === 'string' ? c : new TextDecoder().decode(c);
+    throw new Error('no such blob');
+  }
+  async readBytes(sha: string): Promise<Uint8Array> {
+    for (const c of this.files_.values()) if ((await FakeRemote.sha(c)) === sha) return typeof c === 'string' ? new TextEncoder().encode(c) : c;
     throw new Error('no such blob');
   }
   async commit(parent: RemoteHead | null, changes: Change[]): Promise<RemoteHead> {
@@ -27,14 +34,15 @@ class FakeRemote implements Remote {
       throw new RemoteMovedError();
     }
     if ((parent?.commitSha ?? 'c0') !== `c${this.headId}`) throw new RemoteMovedError();
-    for (const c of changes) if (c.content === null) this.files_.delete(c.path);
+    for (const c of changes) if (c.bytes) this.files_.set(c.path, c.bytes);
+    else if (c.content === null) this.files_.delete(c.path);
     else this.files_.set(c.path, c.content);
     this.commits++;
     this.headId++;
     return { commitSha: `c${this.headId}`, treeSha: `t${this.headId}` };
   }
   /** An edit made on GitHub (by Claude) outside ATLAS. */
-  edit(path: string, content: string | null) {
+  edit(path: string, content: string | Uint8Array | null) {
     if (content === null) this.files_.delete(path);
     else this.files_.set(path, content);
     this.headId++;
@@ -119,16 +127,47 @@ describe('GitHub sync', () => {
 
   it('leaves files it does not own alone, and never syncs settings or the Trash', async () => {
     const { vault, remote, sync } = await setup();
-    remote.edit('image.png', 'binary');
+    remote.edit('data.bin', 'binary');
     remote.edit('.github/workflows/x.yml', 'y');
     await vault.storage.writeText('.atlas/sync.json', '{"token":"secret"}');
     await vault.create('A.md', 'a');
     await vault.trash('A.md');
     await sync();
-    expect([...remote.files_.keys()].sort()).toEqual(['.github/workflows/x.yml', 'image.png']);
+    expect([...remote.files_.keys()].sort()).toEqual(['.github/workflows/x.yml', 'data.bin']);
+    expect(await vault.storage.exists('data.bin')).toBe(false);
     expect(isSyncedPath('.atlas/sync.json')).toBe(false);
     expect(isSyncedPath('.trash/x/A.md')).toBe(false);
     expect(isSyncedPath('.atlas/canvas/B.canvas')).toBe(true);
+  });
+
+  it('syncs images as bytes both ways, with the Trash and conflict copies like notes', async () => {
+    const { vault, remote, sync } = await setup();
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 255, 128, 7]);
+    const path = await vault.addImage('photo.png', 'image/png', png);
+    expect(path).toBe('Attachments/photo.png');
+    await sync();
+    expect(remote.files_.get('Attachments/photo.png')).toEqual(png);
+    expect(isSyncedPath('Attachments/photo.png')).toBe(true);
+
+    // Added on GitHub: downloaded byte for byte.
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0, 254]);
+    remote.edit('Notes/pic.jpg', jpg);
+    await sync();
+    expect(await vault.readImage('Notes/pic.jpg')).toEqual(jpg);
+
+    // Changed on both sides: both kept.
+    await vault.replaceImage('Notes/pic.jpg', new Uint8Array([1]));
+    remote.edit('Notes/pic.jpg', new Uint8Array([2]));
+    const res = await sync();
+    expect(res.conflicts).toEqual(['Notes/pic (from GitHub 2026-12-18 093000).jpg']);
+    expect(await vault.readImage('Notes/pic.jpg')).toEqual(new Uint8Array([1]));
+    expect(remote.files_.get('Notes/pic.jpg')).toEqual(new Uint8Array([1]));
+
+    // Deleted on GitHub: moved to the Trash here.
+    remote.edit('Attachments/photo.png', null);
+    await sync();
+    expect(await vault.storage.exists('Attachments/photo.png')).toBe(false);
+    expect((await vault.listTrash()).some((t) => t.original === 'Attachments/photo.png' && t.kind === 'image')).toBe(true);
   });
 
   it('if the branch moved mid-sync, nothing is lost and the next sync finishes the job', async () => {

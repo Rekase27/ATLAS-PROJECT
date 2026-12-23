@@ -248,6 +248,17 @@ function renderBody(body: string, opts: RenderOptions): string {
   const replacements: { start: number; end: number; html: string; text: string }[] = [];
 
   for (const l of extractLinks(body, masked)) {
+    if (l.embed && l.target && /\.(png|jpe?g|gif|webp|avif|heic|svg)$/i.test(l.target)) {
+      // ![[picture.png]]: an image stored in the vault, found by name (Preview loads it).
+      const alt = l.alias ?? '';
+      replacements.push({
+        start: l.start,
+        end: l.end,
+        html: `<img class="note-img" data-vault-ref="${escapeHtml(l.target)}" data-embed="" alt="${escapeHtml(alt)}" />`,
+        text: alt,
+      });
+      continue;
+    }
     const label = l.alias ?? (l.heading && l.target ? `${l.target} › ${l.heading}` : l.target || l.heading || '');
     const path = l.target ? opts.resolve(l.target) : null;
     const cls = ['wikilink', path ? '' : 'unresolved', l.embed ? 'embed' : ''].filter(Boolean).join(' ');
@@ -284,7 +295,11 @@ function renderBody(body: string, opts: RenderOptions): string {
   // attribute values, so <[^>]*> spans exactly one tag.
   return html
     .replace(/<[^>]*>/g, (tag) => tag.replace(placeholder, (_, i: string) => escapeHtml(labels[Number(i)] ?? '')))
-    .replace(placeholder, (_, i: string) => tokens[Number(i)] ?? '');
+    .replace(placeholder, (_, i: string) => tokens[Number(i)] ?? '')
+    .replace(/<img src="([^"]*)"/g, (tag, src: string) =>
+      // An image path inside the vault (no scheme): Preview loads it from storage instead of the web.
+      src && !/^[a-z][a-z0-9+.-]*:/i.test(src) && !src.startsWith('//') ? `<img class="note-img" data-vault-ref="${src}"` : tag,
+    );
 }
 
 // ── Rewriting (used when renaming notes) ─────────────────────────────────────

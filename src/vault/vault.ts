@@ -2,6 +2,7 @@ import { sha256 } from '../storage/hash';
 import { ATLAS_DIR, TRASH_DIR, extname, isReserved, joinPath, normalizePath, splitPath } from '../storage/paths';
 import { FileExistsError, type StorageAdapter } from '../storage/types';
 import { parseTrashPath, type TrashItem } from './trash';
+import { ATTACHMENTS_DIR, MAX_IMAGE_BYTES, imageFileName, isImagePath } from '../notes/attachments';
 
 export interface NoteSnapshot {
   path: string;
@@ -229,7 +230,7 @@ export class Vault {
       if (e.kind !== 'file') continue;
       const t = parseTrashPath(e.path);
       if (!t) continue;
-      const kind = t.original.startsWith(`${CANVAS_DIR}/`) ? 'canvas' : 'note';
+      const kind = t.original.startsWith(`${CANVAS_DIR}/`) ? 'canvas' : isImagePath(t.original) ? 'image' : 'note';
       const size = (await this.storage.stat(e.path)).size;
       items.push({ trashPath: e.path, original: t.original, trashedAt: t.trashedAt, kind, size });
     }
@@ -286,6 +287,62 @@ export class Vault {
         /* not empty or already gone */
       }
     }
+  }
+
+  // ── Images (attachments) ─────────────────────────────────────────
+
+  /** Every image in the vault (outside .atlas and .trash). */
+  async listImages(): Promise<string[]> {
+    return (await this.storage.list()).filter((e) => e.kind === 'file' && isImagePath(e.path)).map((e) => e.path);
+  }
+
+  async readImage(path: string): Promise<Uint8Array> {
+    if (!isImagePath(path)) throw new Error(`Not an image: ${path}`);
+    return this.storage.readBytes(normalizePath(path));
+  }
+
+  /** Stores a new image in Attachments/ under a free name (never overwrites). Returns its path. */
+  async addImage(originalName: string, type: string, bytes: Uint8Array): Promise<string> {
+    if (bytes.length > MAX_IMAGE_BYTES) throw new Error(`Images can be up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB; this one is ${(bytes.length / 1024 / 1024).toFixed(1)} MB.`);
+    const name = imageFileName(originalName, type, this.now());
+    return withLock(ATTACHMENTS_DIR, async () => {
+      let path = joinPath(ATTACHMENTS_DIR, name);
+      if (await this.storage.exists(path)) path = await this.availablePath(path, 'copy');
+      await this.writeImageFile(path, bytes);
+      return path;
+    });
+  }
+
+  /** Writes an image at a path that does not exist yet (sync and import). */
+  async createImage(path: string, bytes: Uint8Array): Promise<void> {
+    const p = normalizePath(path);
+    if (!isImagePath(p)) throw new Error(`Not an image: ${path}`);
+    if (await this.storage.exists(p)) throw new FileExistsError(p);
+    await this.writeImageFile(p, bytes);
+  }
+
+  /** Replaces an image's bytes (sync: the copy on GitHub changed and this one did not). */
+  async replaceImage(path: string, bytes: Uint8Array): Promise<void> {
+    const p = normalizePath(path);
+    if (!isImagePath(p)) throw new Error(`Not an image: ${path}`);
+    await this.writeImageFile(p, bytes);
+  }
+
+  private async writeImageFile(p: string, bytes: Uint8Array): Promise<void> {
+    const existed = await this.storage.exists(p);
+    try {
+      await this.storage.writeBytes(p, bytes);
+    } catch (e) {
+      if (!existed) await this.storage.removeFile(p).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** Moves an image to the Trash. */
+  async trashImage(path: string): Promise<string> {
+    const p = normalizePath(path);
+    if (!isImagePath(p)) throw new Error(`Not an image: ${path}`);
+    return this.trashFile(p);
   }
 
   // ── Folders ──────────────────────────────────────────────────────

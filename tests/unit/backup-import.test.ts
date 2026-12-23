@@ -93,7 +93,7 @@ describe('planImport / applyImport (merge)', () => {
         'a\\b.md': 'x',
         '.trash/2026-01-01_000000/x.md': 'x',
         '.atlas/other.json': 'x',
-        'photo.png': 'x',
+        'report.pdf': 'x',
       }),
       NOW,
     );
@@ -104,7 +104,7 @@ describe('planImport / applyImport (merge)', () => {
     expect(reasons['a\\b.md']).toBe('unsafe path');
     expect(reasons['.trash/2026-01-01_000000/x.md']).toBe('not a note or canvas');
     expect(reasons['.atlas/other.json']).toBe('not a note or canvas');
-    expect(reasons['photo.png']).toBe('not a note or canvas');
+    expect(reasons['report.pdf']).toBe('not a note or canvas');
     await applyImport(vault, plan);
     expect((await storage.list()).filter((e) => e.kind === 'file').map((e) => e.path)).toEqual(['Keep.md']);
   });

@@ -14,7 +14,7 @@ export function TrashDialog(p: {
   vault: Vault;
   onClose: () => void;
   /** Something changed; restoredPath is set after a restore. */
-  onChanged: (restoredPath?: string, kind?: 'note' | 'canvas') => void;
+  onChanged: (restoredPath?: string, kind?: 'note' | 'canvas' | 'image') => void;
   onToast: (msg: string) => void;
 }) {
   const { open, vault, onChanged, onToast } = p;
@@ -44,6 +44,7 @@ export function TrashDialog(p: {
   const select = async (item: TrashItem) => {
     setSelected(item.trashPath);
     try {
+      if (item.kind === 'image') return setPreview(`Image, ${Math.max(1, Math.round(item.size / 1024))} KB`);
       const text = await vault.storage.readText(item.trashPath);
       setPreview(item.kind === 'canvas' ? `Canvas with ${parseCanvas(text).doc.nodes.length} cards` : text.slice(0, 2000));
     } catch (e) {

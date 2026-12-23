@@ -168,6 +168,12 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .markdown h1:first-child, .markdown h2:first-child { margin-top: 0; }
 /* Preview renders a long note in sections (src/ui/Preview.tsx). A heading that starts a later section keeps its
    normal spacing, and sections off screen skip layout and painting until they are scrolled near. */
+.markdown img.note-img { max-width: 100%; height: auto; border-radius: var(--radius-sm); }
+.markdown img.note-img[data-state='loading'] { min-height: 120px; background: var(--surface-2); }
+.markdown img.note-img[data-state='missing'] {
+  display: inline-block; min-height: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--border-strong);
+  color: var(--muted); font-size: var(--text-sm);
+}
 .md-section { content-visibility: auto; contain-intrinsic-size: auto 600px; }
 .md-section + .md-section > :is(h1, h2, h3):first-child { margin-top: 1.4em; }
 .md-section > :last-child { margin-bottom: 0; }

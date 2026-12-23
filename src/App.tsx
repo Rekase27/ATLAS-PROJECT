@@ -11,6 +11,7 @@ import { stripMd } from './notes/links';
 import { NoteIndex } from './notes/noteIndex';
 import { applyFolderRename, applyRename, planFolderRename, planRename, type FolderRenamePlan, type RenamePlan } from './notes/rename';
 import { normalizePath } from './storage/paths';
+import { ATTACHMENTS_DIR, imageMarkdown, imageType, resolveImageRef } from './notes/attachments';
 import { FileExistsError } from './storage/types';
 import { ConfirmDialog, Dialog, PromptDialog } from './ui/Dialog';
 import { FileTree } from './ui/FileTree';
@@ -222,7 +223,71 @@ export function App() {
   // GitHub sync (Settings → Sync with GitHub): flush typing first; afterwards refresh what changed on this device.
   const noteRef = useRef(note);
   noteRef.current = note;
+  // ── Images ──────────────────────────────────────────────────────
+  /** Object URLs of images shown so far, by vault path (released when an image changes or the vault reloads). */
+  const imageUrls = useRef(new Map<string, string>());
+  /** The vault's images, for ![[name.png]] embeds; read once and again after anything changes. */
+  const imageList = useRef<Promise<string[]> | null>(null);
+  const forgetImages = (paths?: string[]) => {
+    imageList.current = null;
+    for (const [p, url] of imageUrls.current) {
+      if (paths && !paths.includes(p)) continue;
+      URL.revokeObjectURL(url);
+      imageUrls.current.delete(p);
+    }
+  };
+  const loadImage = useCallback(
+    async (ref: string, embed: boolean, notePath: string): Promise<string | null> => {
+      if (!vault) return null;
+      let byName: ((name: string) => string | null) | undefined;
+      if (embed) {
+        imageList.current ??= vault.listImages();
+        const all = await imageList.current;
+        byName = (name) => {
+          const n = name.toLowerCase();
+          const hits = all.filter((p) => p.toLowerCase() === n || p.toLowerCase().endsWith(`/${n}`));
+          return hits.find((p) => p.startsWith(`${ATTACHMENTS_DIR}/`)) ?? hits[0] ?? null;
+        };
+      }
+      const path = resolveImageRef(ref, notePath, byName);
+      if (!path) return null;
+      const cached = imageUrls.current.get(path);
+      if (cached) return cached;
+      try {
+        const bytes = await vault.readImage(path);
+        const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: imageType(path) }));
+        imageUrls.current.set(path, url);
+        return url;
+      } catch {
+        return null;
+      }
+    },
+    [vault],
+  );
+  useEffect(() => () => forgetImages(), [vault]);
+  const addImages = useCallback(
+    async (files: File[]): Promise<string[]> => {
+      if (!vault) return [];
+      const out: string[] = [];
+      for (const f of files) {
+        try {
+          const path = await vault.addImage(f.name, f.type, new Uint8Array(await f.arrayBuffer()));
+          out.push(imageMarkdown(path));
+        } catch (e) {
+          setToast(`Could not add “${f.name || 'image'}”: ${errMsg(e)}`);
+        }
+      }
+      if (out.length) {
+        imageList.current = null;
+        setToast(out.length === 1 ? 'Image added' : `${out.length} images added`);
+      }
+      return out;
+    },
+    [vault],
+  );
+
   const sync = useSync(vault, ensureSaved, async (paths) => {
+    forgetImages(paths);
     await reload();
     await refreshCanvases();
     await rebuildIndex();
@@ -492,6 +557,7 @@ export function App() {
     if (!vault || !index) return;
     try {
       const res = await applyFolderRename(vault, index, plan, updateLinks);
+      forgetImages();
       setDialog(null);
       const moved = new Map(plan.moves.map((m) => [m.from, m.to]));
       setRecents((r) => r.map((p) => moved.get(p) ?? p));
@@ -521,6 +587,7 @@ export function App() {
     try {
       if (!(await ensureSaved())) return;
       const trashed = await vault.trashFolder(folder);
+      forgetImages();
       for (const p of trashed) index?.remove(p);
       bumpIndex();
       const gone = new Set(trashed);
@@ -1141,6 +1208,8 @@ export function App() {
             </>
           ) : (
           <NotePane
+            onAddImages={addImages}
+            loadImage={loadImage}
             vault={state.vault}
             note={note}
             error={noteError}
@@ -1237,7 +1306,7 @@ export function App() {
       </Dialog>
       <PromptDialog
         title="New folder"
-        label="Name"
+        label="Folder name"
         hint="Type Folder/Name to put it inside another folder."
         open={dialog === 'new-folder'}
         initial={newIn ? `${newIn}/New folder` : 'New folder'}
@@ -1248,7 +1317,7 @@ export function App() {
       />
       <PromptDialog
         title="Rename or move folder"
-        label="New name (use / to put it inside another folder)"
+        label="Folder name (use / to put it inside another folder)"
         open={dialog === 'rename-folder'}
         initial={folder ?? ''}
         confirmLabel="Rename"
@@ -1460,6 +1529,7 @@ export function App() {
             await reload();
             await rebuildIndex();
             await refreshCanvases();
+            if (kind === 'image') return;
             setDialog(null);
             if (kind === 'canvas') await openCanvas(restored);
             else await openNote(restored);

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { noteTitle, type TreeNode } from '../vault/tree';
 import { Icon } from './Icon';
 
@@ -134,6 +134,7 @@ function TreeItem({
   onFocusRow: (path: string) => void;
 } & Omit<Props, 'nodes'>) {
   const pad = { paddingLeft: `${8 + depth * 16}px` };
+  const labelId = useId();
   const rowProps = {
     'data-path': node.path,
     tabIndex: node.path === tabStop ? 0 : -1,
@@ -148,11 +149,13 @@ function TreeItem({
             <Icon name="chevron" size={14} />
           </span>
           <Icon name="folder" size={18} />
-          <span className="tree-label">{node.name}</span>
+          <span className="tree-label" id={labelId}>
+            {node.name}
+          </span>
         </button>
         {onFolderActions && (
           // Outside the row button (buttons cannot nest). Keyboard: ⇧F10 or the menu key on the row.
-          <button type="button" className="tree-more" tabIndex={-1} aria-label={`Actions for folder ${node.name}`} onClick={() => onFolderActions(node.path)}>
+          <button type="button" className="tree-more" tabIndex={-1} aria-label="Folder actions" aria-describedby={labelId} title={`Actions for “${node.name}”`} onClick={() => onFolderActions(node.path)}>
             <Icon name="more" size={18} />
           </button>
         )}

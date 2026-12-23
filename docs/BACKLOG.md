@@ -168,6 +168,16 @@ The Notion copy added notes of 420,000 and 527,000 characters. Measured with `np
 - [ ] Real-iPad check: open, scroll and edit the NEXUS handover; Preview of it
 - [-] Opening a huge note in the editor still lays out the whole text (~350 ms here). The fix is a virtualized editor such as CodeMirror, deferred on 2026-12-17; revisit if the iPad check shows it is too slow
 
+## Folders, images and other agents (2026-12-23)
+- [x] Folders: New folder (Files header); a folder's ⋯ (or ⇧F10) adds a note or folder inside, renames or moves it (links from outside updated after confirmation, canvas cards follow, never overwrites), or moves it to the Trash file by file (unit + e2e)
+- [x] Preview no longer shows the title twice when the first heading is the title with an emoji in front (notes copied from Notion)
+- [x] Images: pick (iPad photo picker), paste or drop into a note; stored in `Attachments/` (never overwriting, up to 25 MB) and linked as `![](/Attachments/name.png)`, which GitHub also shows; `![[name.png]]` embeds work too. Preview loads them from the vault as blob URLs (CSP unchanged); a missing image says so (unit + e2e)
+- [x] Images take part in GitHub sync (as bytes, three-way like notes, conflict copies, deletions to the Trash), backups (stored uncompressed, verified by SHA-256 of the bytes) and import; storage moves are byte-safe
+- [x] `AGENTS.md` for ChatGPT/Codex, Antigravity and Cursor, created on connect beside `CLAUDE.md`; added to the owner's vault
+- [x] Hosting prepared: `public/_headers` (CSP with `frame-ancestors 'none'` and the other headers; unit test keeps it equal to the meta CSP) and Cloudflare Pages steps in `docs/RELEASE.md`. Not set up: needs the owner's account and approval
+- [ ] Canvas note cards do not show images yet
+- [ ] Owner: in ChatGPT, Settings → Plugins → GitHub, give access to `Atlas-vault`; in Antigravity, open a clone of `Atlas-vault` as the workspace
+
 ## Deferred (after MVP)
 - Plugins, publishing, collaboration, native iCloud sync, version history
 

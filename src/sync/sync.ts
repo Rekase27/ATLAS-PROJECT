@@ -1,5 +1,6 @@
 import { CANVAS_DIR, type Vault } from '../vault/vault';
 import { isReserved, normalizePath } from '../storage/paths';
+import { isImagePath } from '../notes/attachments';
 import type { Change, Remote, RemoteFile } from './github';
 
 /**
@@ -35,7 +36,10 @@ const encoder = new TextEncoder();
 
 /** Git's blob id: SHA-1 of "blob <byte length>\0" followed by the bytes. Equal ids mean equal content. */
 export async function gitBlobSha(text: string): Promise<string> {
-  const body = encoder.encode(text);
+  return gitBlobShaBytes(encoder.encode(text));
+}
+
+export async function gitBlobShaBytes(body: Uint8Array): Promise<string> {
   const header = encoder.encode(`blob ${body.length}\0`);
   const all = new Uint8Array(header.length + body.length);
   all.set(header);
@@ -46,7 +50,10 @@ export async function gitBlobSha(text: string): Promise<string> {
 
 const isCanvasPath = (p: string) => p.startsWith(`${CANVAS_DIR}/`) && p.toLowerCase().endsWith('.canvas');
 
-/** Files that take part in sync: notes outside .atlas/.trash, and canvases. Everything else in the repo is left alone. */
+/** File contents: text for notes and canvases, bytes for images. */
+type Data = string | Uint8Array;
+
+/** Files that take part in sync: notes and images outside .atlas/.trash, and canvases. Everything else is left alone. */
 export function isSyncedPath(path: string): boolean {
   let p: string;
   try {
@@ -56,6 +63,7 @@ export function isSyncedPath(path: string): boolean {
   }
   if (p !== path) return false;
   if (isCanvasPath(p)) return true;
+  if (isImagePath(p)) return true;
   return p.toLowerCase().endsWith('.md') && !isReserved(p);
 }
 
@@ -72,13 +80,18 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
   const base = { ...state.base };
 
   // 1. Local side: every note and canvas with the hash Vault.save needs and its git blob id.
-  const localPaths = [...(await vault.listNotes()), ...(await vault.listCanvases())];
-  const local = new Map<string, { content: string; hash: string; sha: string }>();
+  const localPaths = [...(await vault.listNotes()), ...(await vault.listCanvases()), ...(await vault.listImages())];
+  const local = new Map<string, { content: Data; hash: string; sha: string }>();
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(16, localPaths.length) }, async () => {
       while (next < localPaths.length) {
         const p = localPaths[next++]!;
+        if (isImagePath(p)) {
+          const bytes = await vault.readImage(p);
+          local.set(p, { content: bytes, hash: '', sha: await gitBlobShaBytes(bytes) });
+          continue;
+        }
         const snap = isCanvasPath(p) ? await vault.readCanvas(p) : await vault.read(p);
         local.set(p, { content: snap.content, hash: snap.hash, sha: await gitBlobSha(snap.content) });
       }
@@ -93,12 +106,20 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
   // 3. Decide per path.
   const uploads: Change[] = [];
   const uploadSha = new Map<string, string | null>();
-  const upload = (path: string, content: string | null, sha: string | null) => {
-    uploads.push({ path, content });
+  const upload = (path: string, content: Data | null, sha: string | null) => {
+    uploads.push(content instanceof Uint8Array ? { path, content: null, bytes: content } : { path, content });
     uploadSha.set(path, sha);
   };
-  const writeLocal = async (path: string, content: string) => {
+  const fetchRemote = (path: string, sha: string): Promise<Data> => (isImagePath(path) ? remote.readBytes(sha) : remote.read(sha));
+  const writeLocal = async (path: string, content: Data) => {
     const existing = local.get(path);
+    if (content instanceof Uint8Array) {
+      // Images: no hash check (they are not edited in ATLAS); a new one never replaces an existing file by surprise.
+      if (existing) await vault.replaceImage(path, content);
+      else await vault.createImage(path, content);
+      result.localChanged.push(path);
+      return true;
+    }
     const canvas = isCanvasPath(path);
     if (!existing) {
       if (canvas) await vault.createCanvas(path, content);
@@ -130,12 +151,13 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
       // Only the remote side changed.
       if (r === null) {
         if (isCanvasPath(path)) await vault.trashCanvas(path);
+        else if (isImagePath(path)) await vault.trashImage(path);
         else await vault.trash(path);
         result.trashedLocal.push(path);
         result.localChanged.push(path);
         delete base[path];
       } else {
-        if (await writeLocal(path, await remote.read(r))) {
+        if (await writeLocal(path, await fetchRemote(path, r))) {
           result.downloaded.push(path);
           base[path] = r;
         }
@@ -156,7 +178,7 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
     // Both sides changed.
     if (l === null) {
       // Deleted here, edited there: bring the edit back.
-      if (await writeLocal(path, await remote.read(r!))) {
+      if (await writeLocal(path, await fetchRemote(path, r!))) {
         result.downloaded.push(path);
         base[path] = r!;
       }
@@ -166,13 +188,14 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
       result.uploaded.push(path);
     } else {
       // Edited on both sides: keep both.
-      const theirs = await remote.read(r);
+      const theirs = await fetchRemote(path, r);
       const copy = await vault.availablePath(path, `from GitHub ${stamp(now)}`);
-      if (isCanvasPath(path)) await vault.createCanvas(copy, theirs);
+      if (theirs instanceof Uint8Array) await vault.createImage(copy, theirs);
+      else if (isCanvasPath(path)) await vault.createCanvas(copy, theirs);
       else await vault.create(copy, theirs);
       result.conflicts.push(copy);
       result.localChanged.push(copy);
-      const copySha = await gitBlobSha(theirs);
+      const copySha = theirs instanceof Uint8Array ? await gitBlobShaBytes(theirs) : await gitBlobSha(theirs);
       upload(copy, theirs, copySha);
       upload(path, local.get(path)!.content, l);
       result.uploaded.push(path, copy);
@@ -184,7 +207,7 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
   for (let i = 0; i < uploads.length; i += BATCH) {
     const batch = uploads.slice(i, i + BATCH);
     const n = uploads.length;
-    const msg = n === 1 ? `ATLAS: ${batch[0]!.content === null ? 'delete' : 'update'} ${batch[0]!.path}` : `ATLAS: sync ${n} files${n > BATCH ? ` (part ${i / BATCH + 1})` : ''}`;
+    const msg = n === 1 ? `ATLAS: ${batch[0]!.content === null && !batch[0]!.bytes ? 'delete' : 'update'} ${batch[0]!.path}` : `ATLAS: sync ${n} files${n > BATCH ? ` (part ${i / BATCH + 1})` : ''}`;
     parent = await remote.commit(parent, batch, msg);
     for (const c of batch) {
       const sha = uploadSha.get(c.path) ?? null;

@@ -1,4 +1,4 @@
-import type { MutableRefObject } from 'react';
+import { useRef, type MutableRefObject } from 'react';
 import type { LinkResolver } from '../notes/links';
 import { noteTitle } from '../vault/tree';
 import type { NoteSnapshot, Vault } from '../vault/vault';
@@ -34,9 +34,14 @@ interface Props {
   onSaved: (path: string, content: string, hash: string) => void;
   onConflict: (path: string, conflictPath: string, content: string) => void;
   onSaveError: (path: string, error: unknown, content: string) => void;
+  /** Stores images (picked, pasted or dropped) and returns the Markdown that shows each. */
+  onAddImages: (files: File[]) => Promise<string[]>;
+  /** Loads an image a note shows (a vault path or a ![[name]] embed) as a URL for <img>, or null. */
+  loadImage: (ref: string, embed: boolean, notePath: string) => Promise<string | null>;
 }
 
 export function NotePane(p: Props) {
+  const insertRef = useRef<((text: string) => void) | null>(null);
   if (p.error) {
     return (
       <div className="empty" role="alert">
@@ -111,6 +116,29 @@ export function NotePane(p: Props) {
           <Icon name="reply" />
           <span className="btn-label">Paste reply</span>
         </button>
+        <label className="icon-btn" title="Add image">
+          <Icon name="image" />
+          <span className="sr-only">Add image</span>
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="sr-only"
+            onChange={(e) => {
+              const files = [...(e.currentTarget.files ?? [])];
+              e.currentTarget.value = '';
+              if (!files.length) return;
+              void (async () => {
+                const md = await p.onAddImages(files);
+                if (!md.length) return;
+                if (p.mode !== 'edit') p.onMode('edit');
+                // The editor may be mounting (from Preview): wait for it, then insert at the caret.
+                for (let i = 0; i < 60 && !insertRef.current; i++) await new Promise((r) => requestAnimationFrame(r));
+                insertRef.current?.(md.join('\n'));
+              })();
+            }}
+          />
+        </label>
         <button type="button" className="icon-btn" onClick={p.onRename} aria-label="Rename or move note" title="Rename / move">
           <Icon name="pencil" />
         </button>
@@ -131,9 +159,27 @@ export function NotePane(p: Props) {
         </div>
       )}
       {p.mode === 'edit' ? (
-        <Editor key={`${note.path}:${p.openId}`} vault={p.vault} note={note} onSaved={p.onSaved} onConflict={p.onConflict} onSaveError={p.onSaveError} flushRef={p.flushRef} />
+        <Editor
+          key={`${note.path}:${p.openId}`}
+          vault={p.vault}
+          note={note}
+          onSaved={p.onSaved}
+          onConflict={p.onConflict}
+          onSaveError={p.onSaveError}
+          flushRef={p.flushRef}
+          insertRef={insertRef}
+          onAddImages={p.onAddImages}
+        />
       ) : (
-        <Preview content={note.content} title={noteTitle(note.path)} resolver={p.resolver} onOpen={p.onOpen} onCreate={p.onCreateLink} onTag={p.onTag} />
+        <Preview
+          content={note.content}
+          title={noteTitle(note.path)}
+          resolver={p.resolver}
+          onOpen={p.onOpen}
+          onCreate={p.onCreateLink}
+          onTag={p.onTag}
+          loadImage={(ref, embed) => p.loadImage(ref, embed, note.path)}
+        />
       )}
     </article>
   );
