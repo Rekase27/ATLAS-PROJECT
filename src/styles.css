@@ -109,6 +109,18 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 }
 .tree-more:hover { color: var(--fg); background: var(--surface-2); }
 @media (hover: hover) { .tree-folder:not(:hover) > .tree-more:not(:focus-visible) { opacity: 0.35; } }
+/* The tree's panel: empty space below the notes is a drop target for the top of the vault. */
+.tree-wrap { flex: 1; min-height: 120px; }
+/* Drag and drop: hold a row (or drag it with a mouse) and drop it on a folder, or on empty space for the top. */
+.tree-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.tree-row.dragging { opacity: 0.45; }
+.tree-folder.drop-target > .tree-row { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.tree.drop-root { box-shadow: inset 0 0 0 2px var(--accent); border-radius: var(--radius-sm); }
+.tree-drag-ghost {
+  position: fixed; z-index: 1000; pointer-events: none; display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-1) var(--space-3); background: var(--raised); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); max-width: 320px; white-space: nowrap;
+}
 .chev { width: 14px; display: inline-grid; place-items: center; color: var(--muted); transition: transform 0.15s; }
 .chev.open { transform: rotate(90deg); }
 

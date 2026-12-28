@@ -464,19 +464,38 @@ export function App() {
   };
 
   const startRename = async (value: string) => {
-    if (!vault || !note || !index) return;
+    if (!note) return;
+    await renameNotePath(note.path, normalizePath(toNotePath(value)));
+  };
+
+  /** Renames or moves any note (the open one or, after drag and drop, another). Asks first when links point to it. */
+  const renameNotePath = async (from: string, to: string) => {
+    if (!vault || !index) return;
     try {
-      const to = normalizePath(toNotePath(value));
-      if (to === note.path) return setDialog(null);
-      if (await vault.storage.exists(to)) return setDialogError('A note with that name already exists.');
+      if (to === from) return setDialog(null);
+      if (await vault.storage.exists(to)) {
+        setDialogError('A note with that name already exists.');
+        if (dialog !== 'rename') setToast(`Could not move: “${to}” already exists.`);
+        return;
+      }
       if (!(await ensureSaved())) return;
-      const plan = planRename(index, note.path, to);
+      const plan = planRename(index, from, to);
       setRenamePlan(plan);
+      setDialogError(null);
       if (plan.affected.length) setDialog('rename-confirm');
       else await finishRename(plan, false);
     } catch (e) {
       setDialogError(errMsg(e));
     }
+  };
+
+  /** Drag and drop in the file tree: moves a note or a folder into another folder, keeping its name. */
+  const moveByDrag = async (from: string, kind: 'note' | 'folder', toFolder: string) => {
+    const name = from.slice(from.lastIndexOf('/') + 1);
+    const to = toFolder ? `${toFolder}/${name}` : name;
+    if (kind === 'note') return renameNotePath(from, to);
+    setFolder(from);
+    await moveFolderPath(from, to);
   };
 
   const finishRename = async (plan: RenamePlan, updateLinks: boolean) => {
@@ -486,8 +505,13 @@ export function App() {
       setDialog(null);
       await reload();
       await rebuildIndex();
-      await openNote(plan.to);
-      const parts = [`Renamed to “${noteTitle(plan.to)}”`];
+      setRecents((r) => r.map((p) => (p === plan.from ? plan.to : p)));
+      // The moved note opens if it was the open one; otherwise the open note reloads (its links may have changed).
+      const moved = plan.from.slice(0, plan.from.lastIndexOf('/') + 1) !== plan.to.slice(0, plan.to.lastIndexOf('/') + 1) && noteTitle(plan.from) === noteTitle(plan.to);
+      if (!note || note.path === plan.from) await openNote(plan.to);
+      else await openNote(note.path);
+      const where = plan.to.includes('/') ? plan.to.slice(0, plan.to.lastIndexOf('/')) : 'the top of the vault';
+      const parts = [moved ? `Moved “${noteTitle(plan.to)}” to ${where}` : `Renamed to “${noteTitle(plan.to)}”`];
       if (updateLinks) parts.push(`${res.updated.length} note(s) updated`);
       if (res.canvases.length) parts.push(`${res.canvases.length} canvas(es) updated`);
       setToast(parts.join(' · '));
@@ -540,16 +564,25 @@ export function App() {
   };
 
   const startFolderRename = async (value: string) => {
-    if (!vault || !index || folder === null) return;
+    if (folder === null) return;
+    await moveFolderPath(folder, normalizePath(value.trim().replace(/\/+$/, '')));
+  };
+
+  const moveFolderPath = async (from: string, to: string) => {
+    if (!vault || !index) return;
+    const fail = (msg: string) => {
+      setDialogError(msg);
+      if (dialog !== 'rename-folder') setToast(`Could not move: ${msg}`);
+    };
     try {
-      const to = normalizePath(value.trim().replace(/\/+$/, ''));
-      if (to === folder) return setDialog(null);
-      if (to.startsWith(`${folder}/`)) return setDialogError('A folder cannot be moved into itself.');
-      if ((await vault.folderExists(to)) || (await vault.storage.exists(to))) return setDialogError('A folder or note with that name already exists.');
+      if (to === from) return setDialog(null);
+      if (to.startsWith(`${from}/`)) return fail('A folder cannot be moved into itself.');
+      if ((await vault.folderExists(to)) || (await vault.storage.exists(to))) return fail('A folder or note with that name already exists.');
       if (!(await ensureSaved())) return;
-      const plan = planFolderRename(index, folder, to);
+      const plan = planFolderRename(index, from, to);
       setFolderPlan(plan);
-      if (plan.affected.some((a) => !a.path.startsWith(`${folder}/`))) setDialog('rename-folder-confirm');
+      setDialogError(null);
+      if (plan.affected.some((a) => !a.path.startsWith(`${from}/`))) setDialog('rename-folder-confirm');
       else await finishFolderRename(plan, true);
     } catch (e) {
       setDialogError(errMsg(e));
@@ -1119,7 +1152,9 @@ export function App() {
             </div>
             {sidebarTab === 'files' &&
               (state.tree.length ? (
-                <FileTree nodes={state.tree} selected={selected} onSelect={openNote} onFolderActions={openFolderActions} />
+                <div className="tree-wrap" data-drop-root>
+                  <FileTree nodes={state.tree} selected={selected} onSelect={openNote} onFolderActions={openFolderActions} onMove={moveByDrag} />
+                </div>
               ) : (
                 <p className="muted pad">No notes yet.</p>
               ))}
