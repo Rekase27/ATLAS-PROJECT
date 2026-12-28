@@ -20,7 +20,17 @@ export interface SyncState {
   /** Git blob SHA per path, as last agreed by both sides. */
   base: Record<string, string>;
   lastSync?: string;
+  /**
+   * Speed-ups, safe to lose: the git blob id of each local file with the size and time it had when it was read,
+   * so unchanged files are not read again; and the repository as it was after the last sync (its commit, and where
+   * its files differ from `base`), so an unchanged repository is not listed again.
+   */
+  localCache?: Record<string, { size: number; modified: number; sha: string }>;
+  remoteCache?: { commitSha: string; differs: Record<string, string | null> };
 }
+
+/** A file changed this close to when it was last read is read again: some file systems keep times only to the second. */
+const SETTLE_MS = 2000;
 
 export interface SyncResult {
   uploaded: string[];
@@ -30,6 +40,8 @@ export interface SyncResult {
   conflicts: string[];
   /** Local paths that changed: the tree, index and open note need refreshing. */
   localChanged: string[];
+  /** How many local files had to be read (the rest were known unchanged). */
+  readLocal?: number;
 }
 
 const encoder = new TextEncoder();
@@ -79,29 +91,60 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
   const result: SyncResult = { uploaded: [], downloaded: [], deletedRemote: [], trashedLocal: [], conflicts: [], localChanged: [] };
   const base = { ...state.base };
 
-  // 1. Local side: every note and canvas with the hash Vault.save needs and its git blob id.
+  // 1. Local side. A file whose size and time match the last read keeps its blob id without being read; the content
+  // is read only when it is needed (to upload it, or for the hash Vault.save checks), and then checked against that id.
   const localPaths = [...(await vault.listNotes()), ...(await vault.listCanvases()), ...(await vault.listImages())];
-  const local = new Map<string, { content: Data; hash: string; sha: string }>();
+  type Local = { sha: string; size: number; modified: number; snap?: { content: Data; hash: string } };
+  const local = new Map<string, Local>();
+  const oldCache = state.localCache ?? {};
+  const readNow = Date.now();
+  const readFile = async (p: string): Promise<{ content: Data; hash: string; sha: string }> => {
+    if (isImagePath(p)) {
+      const bytes = await vault.readImage(p);
+      return { content: bytes, hash: '', sha: await gitBlobShaBytes(bytes) };
+    }
+    const snap = isCanvasPath(p) ? await vault.readCanvas(p) : await vault.read(p);
+    return { content: snap.content, hash: snap.hash, sha: await gitBlobSha(snap.content) };
+  };
   let next = 0;
+  let readCount = 0;
   await Promise.all(
     Array.from({ length: Math.min(16, localPaths.length) }, async () => {
       while (next < localPaths.length) {
         const p = localPaths[next++]!;
-        if (isImagePath(p)) {
-          const bytes = await vault.readImage(p);
-          local.set(p, { content: bytes, hash: '', sha: await gitBlobShaBytes(bytes) });
+        const st = await vault.storage.stat(p).catch(() => ({ size: -1, modified: 0 }));
+        const c = oldCache[p];
+        if (c && st.modified > 0 && c.size === st.size && c.modified === st.modified && st.modified < readNow - SETTLE_MS) {
+          local.set(p, { sha: c.sha, size: st.size, modified: st.modified });
           continue;
         }
-        const snap = isCanvasPath(p) ? await vault.readCanvas(p) : await vault.read(p);
-        local.set(p, { content: snap.content, hash: snap.hash, sha: await gitBlobSha(snap.content) });
+        const f = await readFile(p);
+        readCount++;
+        local.set(p, { sha: f.sha, size: st.size, modified: st.modified, snap: { content: f.content, hash: f.hash } });
       }
     }),
   );
+  /** The file's content as it was when its blob id was taken, or null if it has changed since (it waits for the next sync). */
+  const contentOf = async (p: string): Promise<{ content: Data; hash: string } | null> => {
+    const e = local.get(p)!;
+    if (!e.snap) {
+      const f = await readFile(p);
+      if (f.sha !== e.sha) return null;
+      e.snap = { content: f.content, hash: f.hash };
+    }
+    return e.snap;
+  };
 
-  // 2. Remote side.
+  // 2. Remote side. If the branch is where the last sync left it, its files are known without listing them.
   const head = await remote.head();
   const remoteFiles = new Map<string, RemoteFile>();
-  if (head) for (const f of await remote.files(head.treeSha)) if (isSyncedPath(f.path)) remoteFiles.set(f.path, f);
+  const rc = state.remoteCache;
+  if (head && rc && rc.commitSha === head.commitSha) {
+    for (const [p, sha] of Object.entries(state.base)) if (!(p in rc.differs)) remoteFiles.set(p, { path: p, sha });
+    for (const [p, sha] of Object.entries(rc.differs)) if (sha) remoteFiles.set(p, { path: p, sha });
+  } else if (head) {
+    for (const f of await remote.files(head.treeSha)) if (isSyncedPath(f.path)) remoteFiles.set(f.path, f);
+  }
 
   // 3. Decide per path.
   const uploads: Change[] = [];
@@ -112,7 +155,9 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
   };
   const fetchRemote = (path: string, sha: string): Promise<Data> => (isImagePath(path) ? remote.readBytes(sha) : remote.read(sha));
   const writeLocal = async (path: string, content: Data) => {
-    const existing = local.get(path);
+    const known = local.has(path);
+    const existing = known ? await contentOf(path) : undefined;
+    if (known && !existing) return false; // changed here while syncing: left for the next sync
     if (content instanceof Uint8Array) {
       // Images: no hash check (they are not edited in ATLAS); a new one never replaces an existing file by surprise.
       if (existing) await vault.replaceImage(path, content);
@@ -170,7 +215,9 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
         upload(path, null, null);
         result.deletedRemote.push(path);
       } else {
-        upload(path, local.get(path)!.content, l);
+        const mine = await contentOf(path);
+        if (!mine) continue;
+        upload(path, mine.content, l);
         result.uploaded.push(path);
       }
       continue;
@@ -184,10 +231,14 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
       }
     } else if (r === null) {
       // Edited here, deleted there: put it back there.
-      upload(path, local.get(path)!.content, l);
+      const mine = await contentOf(path);
+      if (!mine) continue;
+      upload(path, mine.content, l);
       result.uploaded.push(path);
     } else {
       // Edited on both sides: keep both.
+      const mine = await contentOf(path);
+      if (!mine) continue;
       const theirs = await fetchRemote(path, r);
       const copy = await vault.availablePath(path, `from GitHub ${stamp(now)}`);
       if (theirs instanceof Uint8Array) await vault.createImage(copy, theirs);
@@ -197,12 +248,13 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
       result.localChanged.push(copy);
       const copySha = theirs instanceof Uint8Array ? await gitBlobShaBytes(theirs) : await gitBlobSha(theirs);
       upload(copy, theirs, copySha);
-      upload(path, local.get(path)!.content, l);
+      upload(path, mine.content, l);
       result.uploaded.push(path, copy);
     }
   }
 
   // 4. Upload in batches; the branch moves only after each batch commits, so base is updated batch by batch.
+  const remoteAfter = new Map([...remoteFiles].map(([p, f]) => [p, f.sha]));
   let parent = head;
   for (let i = 0; i < uploads.length; i += BATCH) {
     const batch = uploads.slice(i, i + BATCH);
@@ -211,10 +263,26 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
     parent = await remote.commit(parent, batch, msg);
     for (const c of batch) {
       const sha = uploadSha.get(c.path) ?? null;
-      if (sha) base[c.path] = sha;
-      else delete base[c.path];
+      if (sha) {
+        base[c.path] = sha;
+        remoteAfter.set(c.path, sha);
+      } else {
+        delete base[c.path];
+        remoteAfter.delete(c.path);
+      }
     }
   }
 
-  return { result, state: { base, lastSync: now.toISOString() } };
+  // 5. Remember what was learned, for the next sync.
+  const localCache: NonNullable<SyncState['localCache']> = {};
+  for (const [p, e] of local) if (e.modified > 0 && e.size >= 0) localCache[p] = { size: e.size, modified: e.modified, sha: e.sha };
+  // Files written here during this sync are read again next time (their size and time changed anyway).
+  for (const p of result.localChanged) delete localCache[p];
+  const differs: Record<string, string | null> = {};
+  for (const [p, sha] of remoteAfter) if (base[p] !== sha) differs[p] = sha;
+  for (const p of Object.keys(base)) if (!remoteAfter.has(p)) differs[p] = null;
+  const remoteCache = parent ? { commitSha: parent.commitSha, differs } : undefined;
+  result.readLocal = readCount;
+
+  return { result, state: { base, lastSync: now.toISOString(), localCache, ...(remoteCache ? { remoteCache } : {}) } };
 }
