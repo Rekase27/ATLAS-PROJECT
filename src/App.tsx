@@ -379,7 +379,7 @@ export function App() {
   );
 
   const [askInitial, setAskInitial] = useState<string[]>([]);
-  /** Opens Ask Claude with only the open note selected (none when no note is showing). Saves the note first. */
+  /** Opens Ask AI with only the open note selected (none when no note is showing). Saves the note first. */
   const openAsk = useCallback(async () => {
     if (!(await ensureSaved())) return;
     setAskInitial(mainView === 'note' && note ? [note.path] : []);
@@ -731,7 +731,7 @@ export function App() {
     [index],
   );
 
-  // ── Ask Claude: bringing a reply back ──────────────────────────
+  // ── Ask AI: bringing a reply back ──────────────────────────
   const [reply, setReply] = useState<{ base: NoteSnapshot; notice: string | null; error: string | null; busy: boolean } | null>(null);
   const [undo, setUndo] = useState<{ path: string; before: string; hash: string } | null>(null);
   // Undo stays until dismissed, the note is edited, or another note is opened (no timer: WCAG 2.2.1).
@@ -769,7 +769,7 @@ export function App() {
       if (r.status === 'unchanged') return setToast('No changes to apply');
       if (r.status === 'conflict') {
         setBanner(
-          `“${noteTitle(base.path)}” was changed somewhere else while applying Claude's version. The original was kept, and Claude's version was saved as “${noteTitle(r.conflictPath)}”.`,
+          `“${noteTitle(base.path)}” was changed somewhere else while applying the AI's version. The original was kept, and the AI's version was saved as “${noteTitle(r.conflictPath)}”.`,
         );
         await reload();
         await rebuildIndex();
@@ -788,7 +788,7 @@ export function App() {
         error:
           e instanceof BeforeCopyError
             ? "Couldn't keep a copy of the current note, so nothing was changed. Empty the Trash to free space, then try again."
-            : `Couldn't save Claude's version: ${errMsg(e)}. The previous version is in the Trash.`,
+            : `Couldn't save the AI's version: ${errMsg(e)}. The previous version is in the Trash.`,
         busy: false,
       });
     }

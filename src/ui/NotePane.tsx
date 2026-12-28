@@ -29,7 +29,7 @@ interface Props {
   onRename: () => void;
   onAskClaude: () => void;
   onPasteReply: () => void;
-  /** This note was sent to Claude: keep the way back in view until a reply is used or dismissed. */
+  /** This note was sent to an AI: keep the way back in view until a reply is used or dismissed. */
   awaitingReply: boolean;
   onDismissAwaiting: () => void;
   onOpen: (path: string) => void;
@@ -112,11 +112,11 @@ export function NotePane(p: Props) {
             Preview
           </button>
         </div>
-        <button type="button" className="btn ask-btn" onClick={p.onAskClaude} aria-label="Ask Claude" title="Ask Claude (⇧⌘J)">
+        <button type="button" className="btn ask-btn" onClick={p.onAskClaude} aria-label="Ask AI" title="Ask AI (⇧⌘J)">
           <Icon name="sparkle" />
-          <span className="btn-label">Ask Claude</span>
+          <span className="btn-label">Ask AI</span>
         </button>
-        <button type="button" className="btn reply-btn" onClick={p.onPasteReply} aria-label="Paste Claude's reply" title="Paste Claude's reply">
+        <button type="button" className="btn reply-btn" onClick={p.onPasteReply} aria-label="Paste the AI's reply" title="Paste the AI's reply">
           <Icon name="reply" />
           <span className="btn-label">Paste reply</span>
         </button>
@@ -153,7 +153,7 @@ export function NotePane(p: Props) {
       {p.awaitingReply && (
         <div className="awaiting" role="status" data-testid="awaiting-reply">
           <Icon name="sparkle" size={18} />
-          <span>Sent to Claude. When Claude replies, paste the reply here.</span>
+          <span>Sent to your AI. When it replies, paste the reply here.</span>
           <button type="button" className="btn small primary" onClick={p.onPasteReply}>
             Paste reply
           </button>

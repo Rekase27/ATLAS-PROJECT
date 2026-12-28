@@ -19,7 +19,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** Paste Claude's reply, see exactly what would change, and only then apply it. */
+/** Paste an AI's reply, see exactly what would change, and only then apply it. */
 export function ReplyDialog({ open, base, notice, error, busy, onApply, onSaveAsNew, onClose }: Props) {
   const [reply, setReply] = useState('');
   const [useWhole, setUseWhole] = useState(false);
@@ -43,14 +43,14 @@ export function ReplyDialog({ open, base, notice, error, busy, onApply, onSaveAs
   const added = runs.reduce((n, r) => n + (r.kind === 'added' ? r.lines.length : 0), 0);
 
   return (
-    <Dialog title="Paste Claude's reply" open={open} onClose={onClose} wide>
+    <Dialog title="Paste the AI's reply" open={open} onClose={onClose} wide>
       {base && (
         <p className="muted ask-lede">
           Paste the reply for “{noteTitle(base.path)}”. Nothing changes until you tap Apply, and the current version is kept in the Trash.
         </p>
       )}
       <label className="field">
-        <span>Claude's reply</span>
+        <span>The AI's reply</span>
         <textarea rows={5} value={reply} onChange={(e) => setReply(e.target.value)} />
       </label>
 
@@ -67,7 +67,7 @@ export function ReplyDialog({ open, base, notice, error, busy, onApply, onSaveAs
 
       {reply.trim() !== '' && !fromBlock && (
         <p className="reply-notice">
-          This is Claude's whole reply, including any comments. Check it before applying, or save it as a new note.
+          This is the AI's whole reply, including any comments. Check it before applying, or save it as a new note.
         </p>
       )}
       {notice && (

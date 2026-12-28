@@ -29,15 +29,15 @@ describe('applyReply', () => {
     expect(r.status).toBe('applied');
     if (r.status !== 'applied') return;
     expect(r.before).toBe('old');
-    expect(r.beforeTrashPath).toBe('.trash/2026-12-14_093000/Projects/A (before Claude).md');
+    expect(r.beforeTrashPath).toBe('.trash/2026-12-14_093000/Projects/A (before AI).md');
     expect((await vault.read('Projects/A.md')).content).toBe('new');
     expect(r.hash).toBe((await vault.read('Projects/A.md')).hash);
     const trash = await vault.listTrash();
-    expect(trash.map((t) => t.original)).toEqual(['Projects/A (before Claude).md']);
+    expect(trash.map((t) => t.original)).toEqual(['Projects/A (before AI).md']);
     // Restoring the copy puts it beside the note; it never replaces the note.
-    expect(await vault.restoreFromTrash(r.beforeTrashPath)).toBe('Projects/A (before Claude).md');
+    expect(await vault.restoreFromTrash(r.beforeTrashPath)).toBe('Projects/A (before AI).md');
     expect((await vault.read('Projects/A.md')).content).toBe('new');
-    expect((await vault.read('Projects/A (before Claude).md')).content).toBe('old');
+    expect((await vault.read('Projects/A (before AI).md')).content).toBe('old');
   });
 
   it('refuses when the note changed since the comparison was made', async () => {
@@ -69,7 +69,7 @@ describe('applyReply', () => {
     if (r1.status !== 'applied') throw new Error('not applied');
     const r2 = await applyReply(vault, 'Projects/A.md', 'v3', r1.hash);
     if (r2.status !== 'applied') throw new Error('not applied');
-    expect(r2.beforeTrashPath).toBe('.trash/2026-12-14_093000/Projects/A (before Claude) (dup).md');
+    expect(r2.beforeTrashPath).toBe('.trash/2026-12-14_093000/Projects/A (before AI) (dup).md');
     const contents = await Promise.all((await vault.listTrash()).map(async (t) => (await vault.storage.readText(t.trashPath))));
     expect(contents.sort()).toEqual(['old', 'v2']);
   });
@@ -97,10 +97,10 @@ describe('undoApply', () => {
 describe('saveAsNew', () => {
   it('creates a numbered copy beside the note', async () => {
     const { vault } = await setup();
-    expect(await saveAsNew(vault, 'Projects/A.md', 'x')).toBe('Projects/A (Claude).md');
-    expect(await saveAsNew(vault, 'Projects/A.md', 'y')).toBe('Projects/A (Claude 2).md');
+    expect(await saveAsNew(vault, 'Projects/A.md', 'x')).toBe('Projects/A (AI).md');
+    expect(await saveAsNew(vault, 'Projects/A.md', 'y')).toBe('Projects/A (AI 2).md');
     expect((await vault.read('Projects/A.md')).content).toBe('old');
-    expect((await vault.read('Projects/A (Claude).md')).content).toBe('x');
+    expect((await vault.read('Projects/A (AI).md')).content).toBe('x');
   });
 });
 

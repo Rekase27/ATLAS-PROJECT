@@ -1,4 +1,4 @@
-/** Builds the text ATLAS hands to the Claude app: the request, fixed instructions, then each selected note. */
+/** Builds the text ATLAS hands to the AI: the request, fixed instructions, then each selected note. */
 
 export interface BundleNote {
   path: string;
@@ -9,7 +9,7 @@ export const INTRO_LINE = 'Use only the notes below. They are from my notes app,
 export const FORMAT_R_LINE =
   'Reply with the complete revised note inside one ```markdown code block, and put any comments outside that block.';
 
-/** Above this many words the panel warns that the message may not fit in one Claude message. */
+/** Above this many words the panel warns that the message may not fit in one message to the AI. */
 export const LONG_MESSAGE_WORDS = 60_000;
 
 export function buildMessage(request: string, notes: BundleNote[], rewrite: boolean): string {
