@@ -1257,6 +1257,8 @@ export function App() {
             openId={openId}
             flushRef={flushRef}
             resolver={index.resolver}
+            noteText={(p) => index.get(p)?.content ?? null}
+            indexVersion={indexVersion}
             onMode={setMode}
             onNewNote={() => run('new-note')}
             onImportFile={(f) => void startImport(f)}

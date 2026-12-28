@@ -589,3 +589,13 @@ html { overscroll-behavior: none; }
 .sync-form { display: grid; gap: var(--space-3); }
 .dialog-actions.start { justify-content: flex-start; flex-wrap: wrap; margin-top: var(--space-3); }
 .sync-row.error, .sync-row.error:hover { color: var(--danger); }
+
+/* ![[Note]] on a line of its own: the embedded note, set apart by a rule on the left. */
+.note-embed { margin: var(--space-3) 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--accent); background: var(--surface-2); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.note-embed .note-embed { background: var(--surface); }
+.note-embed-head { font-size: 0.85em; margin-bottom: var(--space-1); }
+.note-embed-head .wikilink { color: var(--muted); font-weight: 600; text-decoration: none; }
+.note-embed-head .wikilink:hover { color: var(--accent); }
+.note-embed-body > :first-child { margin-top: 0; }
+.note-embed-body > :last-child { margin-bottom: 0; }
+.note-embed-more { margin: var(--space-2) 0 0; font-size: 0.9em; }
