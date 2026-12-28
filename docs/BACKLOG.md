@@ -38,7 +38,8 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [!] Real-iPad check: Safari may reserve ⌘N for "new window"; split-view sizes; Pencil and touch feel
 - [-] Multiple vaults / vault switcher: deferred (single device vault for MVP)
 - [x] Folder create, rename/move and move to Trash: done 2026-12-23 (folder ⋯ actions)
-- [-] Drag-and-drop in the tree: deferred
+- [x] Drag and drop in the tree: done 2026-12-28 (mouse drags; finger or Pencil holds, then drags; drop on a folder, a note's folder or empty space for the top; links are offered an update)
+- [ ] Real-iPad check: hold-to-drag feel, and that the list does not scroll while dragging
 - [x] Tree keyboard navigation with arrow keys: done in Milestone 9
 
 ## Milestone 3: Markdown note engine
@@ -57,7 +58,7 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Link index derived from files; "Rebuild index" in Settings
 - [x] Index is held in memory, cached in `.atlas/index-cache.json` for fast launches, and rebuilt from the files on every launch.
 - [x] Image embeds (`![[name.png]]`) and Markdown images show in Preview: done 2026-12-23
-- [-] Note embeds (`![[Note]]`) still render as links; transclusion deferred
+- [x] Note embeds: done 2026-12-28. `![[Note]]` or `![[Note#Heading]]` on a line of its own shows the note in Preview (3 levels deep, loops stopped, long notes cut at 20,000 characters); inside a sentence it stays a link
 - [-] Rich editor (syntax highlighting, live preview): decided 2026-12-17 to keep the textarea for v1 (Scribble, dictation and the iPad keyboard work natively). Since 2026-12-23 only notes of 100,000+ characters use CodeMirror, for speed; syntax colouring stays deferred
 - [x] Folder create/rename/delete as standalone actions: done 2026-12-23
 - [x] iOS Smart Punctuation: curly-quoted frontmatter values are read like straight ones (unit test)
@@ -75,7 +76,8 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Performance check (`npm run test:perf`, 2,000 notes / 4.1 MB, Codespace CPU): build 0.7 s, search 6 ms, mentions 5 ms, backlinks 2 ms, single-note update 1 ms
 - [x] Intermittent unlinked-mentions e2e failure: the test typed before the clicked note had loaded; it now waits for the note (3/3 passes)
 - [-] "Link this mention" action (would edit other notes; needs a confirmation design)
-- [-] Search filters/operators (path:, tag:, quotes), saved searches
+- [x] Search operators: done 2026-12-28 (`tag:`/`#tag`, `path:`, `"exact phrase"`, `-word`)
+- [-] Saved searches: deferred
 - [x] Faster launch on large vaults: index cache in `.atlas/` (Milestone 10 follow-up; OPFS file rather than IndexedDB, so it lives and is cleared with the vault)
 - [ ] Real-iPad check: ⌘O / ⇧⌘F may be taken by Safari; search speed on the device
 
@@ -112,6 +114,7 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Performance (2,000 notes, Codespace CPU): graph build 23 ms (2,080 nodes / 9,994 edges), local graph 14 ms
 - [-] Saved graph positions, dragging dots, arrowheads for direction (non-goals for now)
 - [-] Promote from the graph view itself (only from the canvas for now)
+- [x] Graph lag (reported on the iPad, 2026-12-28): layout moved to a worker, the viewport out of React state, off-screen items skipped, alike lines and dots drawn together, dashes and most labels left out while a crowded view moves. 1,500 notes, CPU slowed 4×: redraws while panning 6 → 19 a second; 60 at normal speed (`node tests/perf/graph.mjs`)
 - [ ] Real-iPad check: graph frame rate with a large vault, pinch feel, label legibility
 
 ## Milestone 7: Local storage reliability and recovery
@@ -192,4 +195,4 @@ The Notion copy added notes of 420,000 and 527,000 characters. Measured with `np
 - [x] GitHub sync (owner approved): vault ↔ private repository via the Git Data API; three-way merge with conflict copies; remote deletions to the Trash; batched commits; refuses public repos; syncs on open, on leaving, every minute while visible, and on Sync now (unit + e2e with a fake GitHub)
 - [x] `CLAUDE.md` with conventions for Claude (notes in `Claude/`, never delete, never touch `.atlas/`), created on first connect
 - [x] Owner created `Rekase27/Atlas-vault` and the token and connected (2026-12-22)
-- [ ] Later: sync only changed files instead of reading every note each time (fine for small vaults; slow past a few thousand notes)
+- [x] Sync reads only files whose size or time changed, and lists the repository only when its branch moved: done 2026-12-28

@@ -53,6 +53,37 @@ describe('draw', () => {
   it('a selection that is no longer shown (filtered out) dims nothing', () => {
     const { ctx, alphas } = fakeCtx();
     draw(ctx, args('gone'));
-    expect(alphas).toEqual([1, 1]);
+    expect(alphas).toEqual([1]); // both dots in one fill, nothing faded
+  });
+  it('draws dots that look alike with one fill, and skips what is off screen', () => {
+    const many = Array.from({ length: 50 }, (_, i) => node(`n${i}`));
+    const at = new Map(many.map((n, i) => [n.id, { x: i < 40 ? i : 5000 + i, y: 0 }]));
+    const calls = { arc: 0, fill: 0, text: 0 };
+    const { ctx } = fakeCtx();
+    const c = ctx as unknown as Record<string, unknown>;
+    c.arc = () => calls.arc++;
+    c.fill = () => calls.fill++;
+    c.fillText = () => calls.text++;
+    draw(ctx, { ...args(null), nodes: many, pos: at, width: 400, height: 300 });
+    expect(calls).toEqual({ arc: 40, fill: 1, text: 40 });
+  });
+  it('a crowded view drawn while moving leaves out labels and dashes', () => {
+    const many = Array.from({ length: 200 }, (_, i) => node(`n${i}`, 1));
+    const at = new Map(many.map((n, i) => [n.id, { x: i % 20, y: Math.floor(i / 20) }]));
+    const edges = many.slice(1).map((n, i) => ({ source: many[i]!.id, target: n.id, kind: 'embed' as const }));
+    const dashes: number[][] = [];
+    let text = 0;
+    const { ctx } = fakeCtx();
+    const c = ctx as unknown as Record<string, unknown>;
+    c.setLineDash = (d: number[]) => dashes.push(d);
+    c.fillText = () => text++;
+    draw(ctx, { ...args(null), nodes: many, edges, pos: at, width: 400, height: 300, moving: true });
+    expect(text).toBe(0);
+    expect(dashes.every((d) => d.length === 0)).toBe(true);
+    text = 0;
+    dashes.length = 0;
+    draw(ctx, { ...args(null), nodes: many, edges, pos: at, width: 400, height: 300 });
+    expect(text).toBeGreaterThan(0);
+    expect(dashes.some((d) => d.length > 0)).toBe(true);
   });
 });

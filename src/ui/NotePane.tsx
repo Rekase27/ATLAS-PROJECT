@@ -17,6 +17,10 @@ interface Props {
   openId: number;
   flushRef: MutableRefObject<(() => Promise<boolean>) | null>;
   resolver: LinkResolver;
+  /** Another note's text, for ![[Note]] embeds shown in Preview. */
+  noteText: (path: string) => string | null;
+  /** Changes whenever any note changes, so embeds stay current. */
+  indexVersion: number;
   onMode: (m: ViewMode) => void;
   onNewNote: () => void;
   /** A backup zip picked from the empty state; ATLAS shows what it contains before anything is imported. */
@@ -179,6 +183,9 @@ export function NotePane(p: Props) {
           onCreate={p.onCreateLink}
           onTag={p.onTag}
           loadImage={(ref, embed) => p.loadImage(ref, embed, note.path)}
+          path={note.path}
+          noteText={p.noteText}
+          version={p.indexVersion}
         />
       )}
     </article>

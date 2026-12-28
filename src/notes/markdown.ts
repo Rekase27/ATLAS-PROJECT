@@ -169,6 +169,71 @@ export function parseNote(text: string): ParsedNote {
 export interface RenderOptions {
   /** Resolves a link target to a note path, or null when no such note exists. */
   resolve: (target: string) => string | null;
+  /**
+   * Shows ![[Note]] and ![[Note#Heading]] on a line of their own as the embedded note itself: returns the note's
+   * text, or null to keep the embed a link. Without it, every note embed is a link.
+   */
+  noteText?: ((path: string) => string | null) | undefined;
+  /** Notes being embedded around this one (outermost first): stops an embed from showing itself again. */
+  embedStack?: string[];
+}
+
+/** Embeds inside embeds are shown this many levels deep; deeper ones stay links. */
+export const EMBED_DEPTH = 3;
+/** Characters of an embedded note shown in place; the rest is behind a link to the note. */
+export const EMBED_CHARS = 20000;
+
+/** The part of a note body under a heading (the heading included), up to the next heading of the same or a higher level. */
+export function sectionUnder(body: string, heading: string): string | null {
+  const want = heading.trim().toLowerCase();
+  const lines = body.split('\n');
+  let fence: string | null = null;
+  let start = -1;
+  let level = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      if (fence === null) fence = f[1]![0]!;
+      else if (f[1]![0] === fence) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (!h) continue;
+    if (start < 0) {
+      if (h[2]!.toLowerCase() === want) {
+        start = i;
+        level = h[1]!.length;
+      }
+    } else if (h[1]!.length <= level) return lines.slice(start, i).join('\n');
+  }
+  return start < 0 ? null : lines.slice(start).join('\n');
+}
+
+function embedHtml(path: string, heading: string | null, label: string, opts: RenderOptions): string | null {
+  const stack = opts.embedStack ?? [];
+  if (!opts.noteText || stack.length >= EMBED_DEPTH) return null;
+  const linkAttrs = `class="wikilink" href="#" data-target="${escapeHtml(path)}" data-path="${escapeHtml(path)}"${heading ? ` data-heading="${escapeHtml(heading)}"` : ''}`;
+  const head = `<div class="note-embed-head"><a ${linkAttrs}>${escapeHtml(label)}</a></div>`;
+  if (stack.includes(path)) return `<div class="note-embed note-embed-loop">${head}<p class="muted small">This note is already shown above, so it is not repeated here.</p></div>`;
+  const text = opts.noteText(path);
+  if (text === null) return null;
+  let body = noteBody(text);
+  if (heading) {
+    const part = sectionUnder(body, heading);
+    if (part === null) return `<div class="note-embed">${head}<p class="muted small">No heading “${escapeHtml(heading)}” in this note.</p></div>`;
+    body = part;
+  }
+  let more = '';
+  if (body.length > EMBED_CHARS) {
+    // Cut at a line break so a table or list is not split mid-row.
+    const cut = body.lastIndexOf('\n', EMBED_CHARS);
+    body = body.slice(0, cut > EMBED_CHARS / 2 ? cut : EMBED_CHARS);
+    more = `<p class="note-embed-more"><a ${linkAttrs}>Open the note to read the rest</a></p>`;
+  }
+  const inner = renderBody(body, { ...opts, embedStack: [...stack, path] });
+  return `<div class="note-embed" data-embed-path="${escapeHtml(path)}">${head}<div class="note-embed-body">${inner}</div>${more}</div>`;
 }
 
 const P_OPEN = '';
@@ -246,6 +311,9 @@ function renderBody(body: string, opts: RenderOptions): string {
   const tokens: string[] = [];
   const labels: string[] = []; // plain-text form of each token, for placeholders that land inside an attribute
   const replacements: { start: number; end: number; html: string; text: string }[] = [];
+  /** Token numbers of note embeds that may be shown in place, with their HTML when shown. */
+  const blocks = new Map<number, string>();
+  const pendingBlocks: { start: number; html: string }[] = [];
 
   for (const l of extractLinks(body, masked)) {
     if (l.embed && l.target && /\.(png|jpe?g|gif|webp|avif|heic|svg)$/i.test(l.target)) {
@@ -266,6 +334,10 @@ function renderBody(body: string, opts: RenderOptions): string {
     if (path) attrs.push(`data-path="${escapeHtml(path)}"`);
     if (l.heading) attrs.push(`data-heading="${escapeHtml(l.heading)}"`);
     replacements.push({ start: l.start, end: l.end, html: `<a ${attrs.join(' ')}>${escapeHtml(label)}</a>`, text: label });
+    if (l.embed && path) {
+      const block = embedHtml(path, l.heading || null, label || path, opts);
+      if (block) pendingBlocks.push({ start: l.start, html: block });
+    }
   }
   for (const t of extractTags(body, masked)) {
     replacements.push({
@@ -281,6 +353,8 @@ function renderBody(body: string, opts: RenderOptions): string {
   let pos = 0;
   for (const r of replacements) {
     if (r.start < pos) continue;
+    const b = pendingBlocks.find((x) => x.start === r.start);
+    if (b) blocks.set(tokens.length, b.html);
     source += body.slice(pos, r.start) + P_OPEN + tokens.length + P_CLOSE;
     tokens.push(r.html);
     labels.push(r.text);
@@ -294,6 +368,8 @@ function renderBody(body: string, opts: RenderOptions): string {
   // plain text: inserting the element would close the attribute early. micromark escapes < and > inside
   // attribute values, so <[^>]*> spans exactly one tag.
   return html
+    // A note embed alone in its paragraph becomes the embedded note; anywhere else it stays a link.
+    .replace(new RegExp(`<p>${P_OPEN}(\\d+)${P_CLOSE}</p>`, 'g'), (whole, i: string) => blocks.get(Number(i)) ?? whole)
     .replace(/<[^>]*>/g, (tag) => tag.replace(placeholder, (_, i: string) => escapeHtml(labels[Number(i)] ?? '')))
     .replace(placeholder, (_, i: string) => tokens[Number(i)] ?? '')
     .replace(/<img src="([^"]*)"/g, (tag, src: string) =>
