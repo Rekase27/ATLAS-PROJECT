@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { fitRect, zoomAt, type Viewport } from '../../canvas/geometry';
-import { createLayout, readPositions, stepLayout, type LayoutJob } from '../../graph/layout';
+import { createLayout, readPositions, stepLayout, type LayoutJob, type LayoutMessage } from '../../graph/layout';
 import { buildGraph, DEFAULT_FILTER, localGraph, type GraphFilter } from '../../graph/model';
 import { draw, hitTest, relationColor, type Palette, type Positions } from '../../graph/render';
 import type { NoteIndex } from '../../notes/noteIndex';
@@ -17,10 +17,11 @@ interface Props {
   onSelectNote: (path: string | null) => void;
 }
 
-/** Milliseconds of layout work per frame when the layout runs on the page; the rest is left for drawing and touch. */
-const STEP_BUDGET_MS = 8;
-
-type Gesture = { kind: 'pan'; start: Viewport; sx: number; sy: number; moved: boolean } | { kind: 'pinch'; start: Viewport; dist: number; mx: number; my: number };
+type Gesture =
+  | { kind: 'pan'; start: Viewport; sx: number; sy: number; moved: boolean }
+  | { kind: 'pinch'; start: Viewport; dist: number; mx: number; my: number }
+  /** A finger or the mouse on a dot: a tap selects it, a drag moves it (the other dots follow). */
+  | { kind: 'dot'; id: string; sx: number; sy: number; moved: boolean };
 
 const FILTER_KEY = 'atlas.graph.filter';
 
@@ -90,11 +91,18 @@ export function GraphView(p: Props) {
     const ctx = c?.getContext('2d');
     const s = stateRef.current;
     if (!c || !ctx || !s.palette) return;
+    const v = viewRef.current;
+    c.dataset.view = `${Math.round(v.x)},${Math.round(v.y)},${v.zoom.toFixed(2)}`; // for tests and for checking on a device
     draw(ctx, { nodes: s.data.nodes, edges: s.data.edges, pos: pos.current, view: viewRef.current, width: size.current.w, height: size.current.h, dpr: window.devicePixelRatio || 1, selected: s.selected, palette: s.palette, relationNames: s.relationNames, moving: moving.current });
   }, []);
   /** Draws once, at the next frame, however often it is asked. */
+  const asked = useRef(0);
   const paint = useCallback(() => {
-    if (frame.current) return;
+    // One drawing per frame however often it is asked. A request still pending after 100 ms (one the browser
+    // dropped, e.g. while the app was in the background) is replaced, so it can never block drawing.
+    if (frame.current && performance.now() - asked.current < 100) return;
+    cancelAnimationFrame(frame.current);
+    asked.current = performance.now();
     frame.current = requestAnimationFrame(() => {
       frame.current = 0;
       drawNow();
@@ -161,10 +169,12 @@ export function GraphView(p: Props) {
   }, [drawNow]);
 
   // ── Layout (d3-force); positions survive filter changes ──────────
-  // The layout runs in a background worker, so a big graph can settle while dragging and pinching stay smooth.
-  // Without workers it runs here, a few milliseconds per frame.
+  // The layout runs in a background worker, one step per frame, so dots float into place (and follow a dragged dot)
+  // while touch and drawing stay smooth. Without workers it runs here, also one step per frame.
   const worker = useRef<Worker | null | undefined>(undefined); // undefined: not started yet; null: unavailable
   const gen = useRef(0);
+  /** Holds a dot at a world position while it is dragged, and lets it go. Set by the running layout. */
+  const layoutCtl = useRef<{ drag: (id: string, x: number, y: number) => void; release: (id: string) => void } | null>(null);
   useEffect(() => () => worker.current?.terminate(), []);
 
   useEffect(() => {
@@ -189,6 +199,8 @@ export function GraphView(p: Props) {
     const job: LayoutJob = { gen: ++gen.current, count: ids.length, xy, links: Uint32Array.from(pairs) };
 
     let stopped = false;
+    /** The dot being dragged keeps the place under the finger, whatever a late layout step says. */
+    let held: { i: number; x: number; y: number } | null = null;
     const apply = (next: Float32Array) => {
       for (let i = 0; i < ids.length; i++) {
         let o = live.get(ids[i]!);
@@ -196,6 +208,7 @@ export function GraphView(p: Props) {
         o.x = next[i * 2]!;
         o.y = next[i * 2 + 1]!;
       }
+      if (held) Object.assign(live.get(ids[held.i]!)!, { x: held.x, y: held.y });
       paint();
     };
     const finish = () => {
@@ -203,19 +216,57 @@ export function GraphView(p: Props) {
       fitted.current = true;
       fit();
     };
+    const holdHere = (id: string, x: number, y: number) => {
+      const i = at.get(id);
+      if (i === undefined) return null;
+      held = { i, x, y };
+      const o = live.get(id);
+      if (o) Object.assign(o, { x, y });
+      paint();
+      return i;
+    };
+
     let raf = 0;
     const runHere = (j: LayoutJob) => {
       const { nodes, sim } = createLayout(j);
       const out = new Float32Array(nodes.length * 2);
+      let running = false;
       const step = () => {
         if (stopped) return;
-        const done = stepLayout(sim, STEP_BUDGET_MS);
+        const done = stepLayout(sim);
         readPositions(nodes, out);
         apply(out);
-        if (done) finish();
-        else raf = requestAnimationFrame(step);
+        if (done) {
+          running = false;
+          finish();
+        } else raf = requestAnimationFrame(step);
       };
-      raf = requestAnimationFrame(step);
+      const start = () => {
+        if (running || stopped) return;
+        running = true;
+        raf = requestAnimationFrame(step);
+      };
+      layoutCtl.current = {
+        drag(id, x, y) {
+          const i = holdHere(id, x, y);
+          if (i === null) return;
+          nodes[i]!.fx = x;
+          nodes[i]!.fy = y;
+          sim.alphaTarget(0.3);
+          if (sim.alpha() < 0.3) sim.alpha(0.3);
+          start();
+        },
+        release(id) {
+          held = null;
+          const i = at.get(id);
+          if (i === undefined) return;
+          nodes[i]!.fx = null;
+          nodes[i]!.fy = null;
+          sim.alphaTarget(0);
+          start();
+        },
+      };
+      start();
     };
 
     if (worker.current === undefined) {
@@ -230,12 +281,14 @@ export function GraphView(p: Props) {
       runHere(job);
       return () => {
         stopped = true;
+        layoutCtl.current = null;
         cancelAnimationFrame(raf);
       };
     }
     const backup: LayoutJob = { ...job, xy: job.xy.slice(), links: job.links.slice() };
+    let local = false;
     const onMessage = (e: MessageEvent<{ gen: number; xy: Float32Array; done: boolean }>) => {
-      if (stopped || e.data.gen !== job.gen) return;
+      if (stopped || local || e.data.gen !== job.gen) return;
       apply(e.data.xy);
       if (e.data.done) finish();
     };
@@ -243,13 +296,26 @@ export function GraphView(p: Props) {
       // The worker could not run (an old browser, a blocked script): lay out here instead, from now on.
       w.terminate();
       worker.current = null;
+      local = true;
       if (!stopped) runHere(backup);
+    };
+    layoutCtl.current = {
+      drag(id, x, y) {
+        const i = holdHere(id, x, y);
+        if (i !== null) w.postMessage({ type: 'drag', gen: job.gen, index: i, x, y } satisfies LayoutMessage);
+      },
+      release(id) {
+        held = null;
+        const i = at.get(id);
+        if (i !== undefined) w.postMessage({ type: 'release', gen: job.gen, index: i } satisfies LayoutMessage);
+      },
     };
     w.addEventListener('message', onMessage);
     w.addEventListener('error', onError);
-    w.postMessage(job, [job.xy.buffer, job.links.buffer]);
+    w.postMessage({ type: 'start', job } satisfies LayoutMessage, [job.xy.buffer, job.links.buffer]);
     return () => {
       stopped = true;
+      layoutCtl.current = null;
       cancelAnimationFrame(raf);
       w.removeEventListener('message', onMessage);
       w.removeEventListener('error', onError);
@@ -275,11 +341,15 @@ export function GraphView(p: Props) {
       /* best-effort */
     }
     if (pointers.current.size >= 2) {
+      // A second finger turns any drag into a pinch; a dragged dot is let go where it is.
+      const g = gesture.current;
+      if (g?.kind === 'dot' && g.moved) layoutCtl.current?.release(g.id);
       const [a, b] = [...pointers.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
       gesture.current = { kind: 'pinch', start: viewRef.current, dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
       return;
     }
-    gesture.current = { kind: 'pan', start: viewRef.current, sx: pt.x, sy: pt.y, moved: false };
+    const onDot = hitTest(pos.current, data.nodes, viewRef.current, pt.x, pt.y);
+    gesture.current = onDot ? { kind: 'dot', id: onDot, sx: pt.x, sy: pt.y, moved: false } : { kind: 'pan', start: viewRef.current, sx: pt.x, sy: pt.y, moved: false };
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -287,6 +357,14 @@ export function GraphView(p: Props) {
     const pt = localPt(e);
     pointers.current.set(e.pointerId, pt);
     const g = gesture.current;
+    if (g?.kind === 'dot') {
+      if (!g.moved && Math.abs(pt.x - g.sx) + Math.abs(pt.y - g.sy) > 6) g.moved = true;
+      if (g.moved) {
+        const v = viewRef.current;
+        layoutCtl.current?.drag(g.id, (pt.x - v.x) / v.zoom, (pt.y - v.y) / v.zoom);
+      }
+      return;
+    }
     if (g?.kind === 'pinch') {
       const [a, b] = [...pointers.current.values()];
       if (!a || !b) return;
@@ -310,7 +388,11 @@ export function GraphView(p: Props) {
       return;
     }
     gesture.current = null;
-    if (g?.kind !== 'pan' || g.moved || e.type === 'pointercancel') return;
+    if (g?.kind === 'dot' && g.moved) {
+      layoutCtl.current?.release(g.id);
+      return;
+    }
+    if (!g || (g.kind === 'pan' && g.moved) || e.type === 'pointercancel') return;
     const hit = hitTest(pos.current, data.nodes, viewRef.current, pt.x, pt.y);
     const now = performance.now();
     if (hit && lastTap.current?.id === hit && now - lastTap.current.t < 350) {

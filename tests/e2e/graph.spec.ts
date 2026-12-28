@@ -142,6 +142,59 @@ test('touch: tap a dot selects it, double-tap opens the note', async ({ browser,
   });
 });
 
+test('touch: drag empty space to move the view, drag a dot to move the dot', async ({ browser, baseURL }) => {
+  await withPersistentContext(browser, baseURL!, async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await note(page, 'Solo', 'only note');
+    await openGraph(page);
+    const canvas = page.getByTestId('graph-canvas');
+    await expect(canvas).toHaveAttribute('data-view', /./);
+    await pressed(page, 'Fit').click(); // the dot is centred
+    const box = (await page.getByLabel('Graph', { exact: true }).boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const drag = (from: [number, number], to: [number, number], id: number) =>
+      page.evaluate(
+        async ({ from, to, id }) => {
+          const el = document.querySelector('.canvas.graph')!;
+          const ev = (type: string, x: number, y: number) =>
+            el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, isPrimary: true }));
+          ev('pointerdown', from[0], from[1]);
+          for (let i = 1; i <= 10; i++) {
+            ev('pointermove', from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10);
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+          ev('pointerup', to[0], to[1]);
+        },
+        { from, to, id },
+      );
+    const tap = (x: number, y: number, id: number) =>
+      page.evaluate(
+        ({ x, y, id }) => {
+          const el = document.querySelector('.canvas.graph')!;
+          for (const type of ['pointerdown', 'pointerup'])
+            el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, isPrimary: true }));
+        },
+        { x, y, id },
+      );
+
+    // Empty space: the whole view moves.
+    const before = await canvas.getAttribute('data-view');
+    await drag([cx + 200, cy + 100], [cx + 260, cy + 140], 1);
+    await expect(canvas).not.toHaveAttribute('data-view', before!);
+    const [vx, vy] = (await canvas.getAttribute('data-view'))!.split(',').map(Number);
+    const dot: [number, number] = [box.x + vx!, box.y + vy!]; // the dot sits at the world origin
+
+    // On the dot: the dot moves, the view stays.
+    const view = await canvas.getAttribute('data-view');
+    await drag(dot, [dot[0] - 150, dot[1] + 80], 2);
+    await expect(canvas).toHaveAttribute('data-view', view!);
+    await tap(dot[0] - 150, dot[1] + 80, 3); // it is where it was dropped
+    await expect(pressed(page, 'Open note')).toBeVisible();
+  });
+});
+
 async function canvasWithEdge(page: Page) {
   await page.getByRole('tab', { name: 'Canvas' }).click();
   await page.getByRole('button', { name: '+ New canvas' }).click();
