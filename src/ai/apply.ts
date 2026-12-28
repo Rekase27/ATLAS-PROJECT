@@ -9,7 +9,7 @@ export class BeforeCopyError extends Error {
 }
 
 /** Label of the copy of a note's previous text that Apply leaves in the Trash. */
-export const BEFORE_LABEL = 'before Claude';
+export const BEFORE_LABEL = 'before AI';
 
 export type ApplyResult =
   | { status: 'applied'; hash: string; before: string; beforeTrashPath: string }
@@ -18,7 +18,7 @@ export type ApplyResult =
   | { status: 'conflict'; conflictPath: string };
 
 /**
- * Replaces a note's text with Claude's version, but only if the note still matches the version the comparison was
+ * Replaces a note's text with the AI's version, but only if the note still matches the version the comparison was
  * built from. The previous text is written to the Trash first; if that fails, the error propagates and the note is
  * left untouched.
  */
@@ -51,8 +51,8 @@ export async function undoApply(
   return { status: 'undone', hash: res.hash };
 }
 
-/** Saves Claude's version as "<name> (Claude).md" beside the note. Returns the new path. */
+/** Saves the AI's version as "<name> (AI).md" beside the note. Returns the new path. */
 export async function saveAsNew(vault: Vault, path: string, content: string): Promise<string> {
-  const target = await vault.availablePath(path, 'Claude');
+  const target = await vault.availablePath(path, 'AI');
   return (await vault.create(target, content)).path;
 }

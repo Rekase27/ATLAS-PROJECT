@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { assistantName, handoff, isValidCustomUrl, KNOWN, loadAssistant, saveAssistant, type AssistantChoice, type AssistantId } from '../ai/assistants';
 import { buildMessage, countWords, LONG_MESSAGE_WORDS, STARTERS, type StarterId } from '../ai/bundle';
 import { linkedCandidates } from '../ai/context';
 import type { AskTarget } from '../ai/target';
@@ -12,8 +13,8 @@ import { Dialog } from './Dialog';
 import { Icon } from './Icon';
 import { plural } from './format';
 
-export const SHARE_TOAST = "Sent — paste Claude's reply back here if it rewrote a note";
-export const COPY_TOAST = "Copied — paste it into the Claude app, then paste Claude's reply back here if it rewrote a note";
+export const sentToast = (name: string) => `Sent — paste ${name === 'your AI' ? 'the reply' : `${name}'s reply`} back here if it rewrote a note`;
+export const copiedToast = (name: string) => `Copied — paste it into ${name}, then paste the reply back here if it rewrote a note`;
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const folderOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
@@ -31,7 +32,7 @@ interface Props {
   onSent: (paths: string[]) => void;
 }
 
-/** Picks notes and a request, shows exactly what will be sent, and hands it to the Claude app. */
+/** Picks notes and a request, shows exactly what will be sent, and hands it to the AI the person uses. */
 export function AskClaudePanel({ open, initial, index, vault, target, onClose, onToast, onSent }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [contents, setContents] = useState<Record<string, string>>({});
@@ -44,6 +45,16 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const requestRef = useRef<HTMLTextAreaElement>(null);
+  const [ai, setAi] = useState<AssistantChoice>(loadAssistant);
+  const chooseAi = (c: AssistantChoice) => {
+    setAi(c);
+    saveAssistant(c);
+  };
+  const name = assistantName(ai);
+  const canShare = target.canShare();
+  // Without a Share sheet (most desktop browsers), "Any app" falls back to copying.
+  const via = ai.id === 'share' && !canShare ? 'copy' : ai.id;
+  const customBad = ai.id === 'custom' && !isValidCustomUrl(ai.customUrl?.trim() ?? '');
 
   const load = async (paths: string[]) => {
     const read = await Promise.all(
@@ -130,33 +141,47 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
     requestRef.current?.focus();
   };
 
-  const send = async (how: 'share' | 'copy') => {
+  const send = async (how: 'send' | 'copy') => {
     if (!ready || busy) return;
+    const h = how === 'copy' ? ({ kind: 'copy' } as const) : handoff({ ...ai, id: via }, message);
+    // A new tab must be opened straight from the tap, before anything is awaited, or the browser blocks it.
+    // (Without "noopener", so a blocked tab can be told apart; the link back to ATLAS is cut at once instead.)
+    const win = h.kind === 'open' ? window.open(h.url, '_blank') : null;
+    if (win) win.opener = null;
     setBusy(true);
     setError(null);
     try {
-      if (how === 'share') {
+      if (h.kind === 'share') {
         if ((await target.share(message)) === 'cancelled') return;
-        onToast(SHARE_TOAST);
-      } else {
+        onToast(sentToast(name));
+      } else if (h.kind === 'copy') {
         await target.copy(message);
-        onToast(COPY_TOAST);
+        onToast(copiedToast(name));
+      } else {
+        if (h.copy) await target.copy(message);
+        if (!win) {
+          if (!h.copy) await target.copy(message);
+          setError(`Could not open ${name} (the browser blocked it). The message is copied: open ${name} and paste it.`);
+          onSent(selected);
+          return;
+        }
+        onToast(h.copy ? copiedToast(name) : `Opened ${name} with your message — send it there, then paste the reply back here if it rewrote a note`);
       }
       onSent(selected);
       onClose();
     } catch (e) {
-      setError(e instanceof ShareNeedsTapError ? 'Tap Send to Claude again to open the Share sheet' : `Could not hand this over: ${errMsg(e)}`);
+      setError(e instanceof ShareNeedsTapError ? 'Tap Send again to open the Share sheet' : `Could not hand this over: ${errMsg(e)}`);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Dialog title="Ask Claude" open={open} onClose={onClose} wide>
-      <p className="muted ask-lede">You choose exactly which notes Claude sees. ATLAS hands them to the Claude app; it sends nothing by itself.</p>
+    <Dialog title="Ask AI" open={open} onClose={onClose} wide>
+      <p className="muted ask-lede">You choose exactly which notes the AI sees. ATLAS hands them to the AI you pick; it sends nothing by itself.</p>
 
       <section className="ask-section" aria-labelledby="ask-notes-heading">
-        <h3 id="ask-notes-heading">Notes Claude will see</h3>
+        <h3 id="ask-notes-heading">Notes the AI will see</h3>
         {selected.length > 0 ? (
           <ul className="ask-notes" data-testid="ask-selected">
             {selected.map((p) => (
@@ -249,7 +274,7 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
       </section>
 
       <section className="ask-section" aria-labelledby="ask-request-heading">
-        <h3 id="ask-request-heading">What should Claude do?</h3>
+        <h3 id="ask-request-heading">What should the AI do?</h3>
         <div className="ask-starters" role="group" aria-label="Starters">
           {STARTERS.filter((s) => s.id !== 'improve' || single).map((s) => (
             <button key={s.id} type="button" className="starter" aria-pressed={starter === s.id} onClick={() => chooseStarter(s.id)}>
@@ -270,7 +295,7 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault();
-                void send(target.canShare() ? 'share' : 'copy');
+                void send('send');
               }
             }}
           />
@@ -278,7 +303,7 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
         {single && (
           <label className="ask-check">
             <input type="checkbox" checked={wantRewrite} onChange={(e) => setWantRewrite(e.target.checked)} />
-            <span>Ask Claude to send back the full rewritten note</span>
+            <span>Ask for the full rewritten note back</span>
           </label>
         )}
       </section>
@@ -290,7 +315,7 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
 
       {words > LONG_MESSAGE_WORDS && (
         <p className="ask-warning" role="status">
-          This is long (over 60,000 words) and may not fit in one Claude message. You can still send it.
+          This is long (over 60,000 words) and may not fit in one message to the AI. You can still send it.
         </p>
       )}
       {error && (
@@ -304,19 +329,58 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
         </p>
       )}
 
+      <section className="ask-section ask-ai" aria-labelledby="ask-ai-heading">
+        <h3 id="ask-ai-heading">Send to</h3>
+        <label className="field">
+          <span>AI</span>
+          <select value={ai.id} onChange={(e) => chooseAi({ ...ai, id: e.target.value as AssistantId })}>
+            {KNOWN.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.name}
+              </option>
+            ))}
+            <option value="custom">Another AI…</option>
+          </select>
+        </label>
+        {ai.id === 'custom' && (
+          <div className="ask-custom">
+            <label className="field">
+              <span>Its name</span>
+              <input value={ai.customName ?? ''} placeholder="e.g. DeepSeek" onChange={(e) => chooseAi({ ...ai, customName: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Its web address (put %s where the message goes, if it can take one)</span>
+              <input type="url" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={ai.customUrl ?? ''} placeholder="https://chat.deepseek.com" aria-invalid={customBad} onChange={(e) => chooseAi({ ...ai, customUrl: e.target.value })} />
+            </label>
+            {customBad && <p className="muted small">Enter an address starting with https://. Until then, Send copies the message.</p>}
+          </div>
+        )}
+        <p className="muted small ask-how" data-testid="ask-how">
+          {via === 'share'
+            ? 'Opens the Share sheet: pick your AI app there.'
+            : via === 'copy'
+              ? 'Copies the message to paste into any AI.'
+              : (() => {
+                  const h = handoff({ ...ai, id: via }, message);
+                  return h.kind === 'open' && !h.copy ? `Opens ${name} with the message filled in.` : `Copies the message and opens ${name}: paste it there.`;
+                })()}
+        </p>
+      </section>
+
       <div className="dialog-actions">
         <button type="button" className="btn" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className={target.canShare() ? 'btn' : 'btn primary'} disabled={!ready || busy} aria-describedby={ready ? undefined : 'ask-hint'} onClick={() => void send('copy')}>
-          Copy
-        </button>
-        {target.canShare() && (
-          <button type="button" className="btn primary" disabled={!ready || busy} aria-describedby={ready ? undefined : 'ask-hint'} onClick={() => void send('share')}>
-            Send to Claude
+        {via !== 'copy' && (
+          <button type="button" className="btn" disabled={!ready || busy} aria-describedby={ready ? undefined : 'ask-hint'} onClick={() => void send('copy')}>
+            Copy
           </button>
         )}
+        <button type="button" className="btn primary" disabled={!ready || busy} aria-describedby={ready ? undefined : 'ask-hint'} onClick={() => void send(via === 'copy' ? 'copy' : 'send')}>
+          {via === 'copy' ? 'Copy' : via === 'share' ? 'Share…' : `Send to ${name}`}
+        </button>
       </div>
     </Dialog>
   );
 }
+

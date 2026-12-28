@@ -3,9 +3,9 @@ import { ShareNeedsTapError } from '../backup/deliver';
 export type ShareOutcome = 'shared' | 'cancelled';
 
 /**
- * Where a finished message goes. Today the only target is the hand-off: the iPad Share sheet (the user picks the
- * Claude app) or the clipboard. ATLAS itself sends nothing over the network. A later target that calls Claude with
- * the user's own API key would implement this same interface and return Claude's reply directly.
+ * Where a finished message goes. Today the only target is the hand-off: the iPad Share sheet (the user picks an
+ * AI app), the clipboard, or a new tab with the AI's site (see assistants.ts). ATLAS itself sends nothing over the
+ * network. A later target that calls an AI with the user's own API key would implement this same interface.
  */
 export interface AskTarget {
   readonly kind: 'handoff';
