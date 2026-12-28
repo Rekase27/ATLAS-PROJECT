@@ -19,3 +19,7 @@ First-time e2e setup: `npx playwright install --with-deps webkit`.
 WebKit on Linux approximates iPad Safari; it does not replace testing on a real iPad.
 
 See `docs/ARCHITECTURE.md` and `docs/BACKLOG.md`.
+
+## License
+
+ATLAS is released under the [MIT License](LICENSE).
