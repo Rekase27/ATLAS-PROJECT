@@ -13,6 +13,12 @@ interface Props {
   onTag: (tag: string) => void;
   /** Loads an image stored in the vault (a path, or a ![[name]] embed) as a URL for <img>, or null if missing. */
   loadImage?: ((ref: string, embed: boolean) => Promise<string | null>) | undefined;
+  /** This note's path: an embed of the note inside itself is not repeated. */
+  path?: string | undefined;
+  /** Another note's text, so ![[Note]] on a line of its own shows that note. */
+  noteText?: ((path: string) => string | null) | undefined;
+  /** Changes when any note changes, so embedded notes are shown as they are now. */
+  version?: number | undefined;
 }
 
 function dropDuplicateTitle(html: string, title: string): string {
@@ -38,18 +44,23 @@ const FIRST_CHARS = 12000;
 const SLICE_MS = 12;
 
 /** The last rendering, so switching from Edit back to Preview on an unchanged note is instant. */
-let last: { content: string; resolver: LinkResolver; title: string; html: string[] } | null = null;
+let last: { content: string; resolver: LinkResolver; title: string; version: number | undefined; html: string[] } | null = null;
 
 /**
  * Rendered Markdown. The HTML comes from renderSection, which escapes raw HTML and drops dangerous URLs;
  * links are handled by delegation (no inline handlers). A long note is rendered a section at a time: the
  * first sections at once, the rest in short slices, and sections off screen skip layout (content-visibility).
  */
-export function Preview({ content, title, resolver, onOpen, onCreate, onTag, loadImage }: Props) {
+export function Preview({ content, title, resolver, onOpen, onCreate, onTag, loadImage, path, noteText, version }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const load = useRef(loadImage);
   load.current = loadImage;
-  const cached = last && last.content === content && last.resolver === resolver && last.title === title ? last.html : null;
+  const textOf = useRef(noteText);
+  textOf.current = noteText;
+  const hasEmbeds = !!noteText;
+  // Only a note with embeds depends on other notes: others keep their rendering when something else changes.
+  const dependsOn = hasEmbeds && content.includes('![[') ? version : undefined;
+  const cached = last && last.content === content && last.resolver === resolver && last.title === title && last.version === dependsOn ? last.html : null;
   const sections = useMemo(() => (cached ? null : noteSections(content)), [cached, content]);
   const [html, setHtml] = useState<string[]>(() => cached ?? []);
 
@@ -60,10 +71,11 @@ export function Preview({ content, title, resolver, onOpen, onCreate, onTag, loa
       return;
     }
     const resolve = (t: string) => resolver.resolve(t);
+    const opts = { resolve, noteText: hasEmbeds ? (p: string) => textOf.current?.(p) ?? null : undefined, embedStack: path ? [path] : [] };
     const out: string[] = [];
     const renderOne = () => {
       const i = out.length;
-      const h = renderSection(sections[i]!, { resolve });
+      const h = renderSection(sections[i]!, opts);
       out.push(i === 0 ? dropDuplicateTitle(h, title) : h);
     };
     let chars = 0;
@@ -78,14 +90,14 @@ export function Preview({ content, title, resolver, onOpen, onCreate, onTag, loa
       while (out.length < sections.length && performance.now() < until) renderOne();
       setHtml([...out]);
       if (out.length < sections.length) timer = setTimeout(step, 0);
-      else last = { content, resolver, title, html: out };
+      else last = { content, resolver, title, version: dependsOn, html: out };
     };
     if (out.length < sections.length) timer = setTimeout(step, 0);
-    else last = { content, resolver, title, html: out };
+    else last = { content, resolver, title, version: dependsOn, html: out };
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [cached, sections, content, resolver, title]);
+  }, [cached, sections, content, resolver, title, dependsOn, path, hasEmbeds]);
 
   // Images from the vault: the renderer leaves their path in data-vault-ref; fill in a URL once loaded.
   useVaultImages(box, loadImage ? (ref, embed) => load.current!(ref, embed) : undefined, [html]);

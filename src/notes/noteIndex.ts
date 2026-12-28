@@ -1,4 +1,5 @@
 import MiniSearch from 'minisearch';
+import { hasFilters, matchesFilters, parseQuery } from '../search/query';
 import { findMentions, makeSnippet, searchableText, type Snippet } from '../search/text';
 import { noteTitle } from '../vault/tree';
 import type { Vault } from '../vault/vault';
@@ -248,13 +249,33 @@ export class NoteIndex {
     const query = q.trim();
     if (!query) return [];
     this.flushSearch();
-    return this.search
-      .search(query)
-      .slice(0, limit)
-      .map((r) => {
-        const n = this.notes.get(r.id as string)!;
-        return { path: n.path, score: r.score, terms: r.terms, snippet: makeSnippet(searchableText(n.content), [...r.terms, ...query.split(/\s+/)]) };
-      });
+    const p = parseQuery(query);
+    const marks = [...p.words.split(/\s+/), ...p.phrases];
+    const hit = (n: IndexedNote, score: number, terms: string[]): SearchHit => ({ path: n.path, score, terms, snippet: makeSnippet(searchableText(n.content), [...terms, ...marks]) });
+    const pass = (n: IndexedNote) => matchesFilters(p, { path: n.path, tags: n.parsed.tags, text: searchableText(n.content) });
+    // The words to look up: the ordinary words, or else the words of the phrases (then checked as exact phrases).
+    const lookup = p.words || p.phrases.join(' ');
+    if (!lookup) {
+      // Only filters (tag:, path:, -word): every note that passes, in path order.
+      if (!hasFilters(p)) return [];
+      const out: SearchHit[] = [];
+      for (const path of [...this.notes.keys()].sort()) {
+        const n = this.notes.get(path)!;
+        if (!pass(n)) continue;
+        out.push(hit(n, 0, []));
+        if (out.length >= limit) break;
+      }
+      return out;
+    }
+    const results = this.search.search(lookup, p.phrases.length && !p.words ? { prefix: false, fuzzy: false } : {});
+    const out: SearchHit[] = [];
+    for (const r of results) {
+      const n = this.notes.get(r.id as string)!;
+      if (hasFilters(p) && !pass(n)) continue;
+      out.push(hit(n, r.score, r.terms));
+      if (out.length >= limit) break;
+    }
+    return out;
   }
 
   /** Notes that mention this note's title in plain text without linking to it. */
