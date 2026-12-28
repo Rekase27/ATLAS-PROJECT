@@ -28,6 +28,7 @@ export function SearchPanel({ index, indexVersion, query, focusToken, onQuery, o
         className="panel-input"
         placeholder="Search notes"
         aria-label="Search notes"
+        aria-describedby="search-tips"
         value={query}
         onChange={(e) => onQuery(e.target.value)}
         autoCapitalize="off"
@@ -38,6 +39,11 @@ export function SearchPanel({ index, indexVersion, query, focusToken, onQuery, o
       {deferred.trim() && (
         <p className="muted small pad-x" aria-live="polite" data-testid="search-count">
           {hits.length === 0 ? 'No results' : `${hits.length}${hits.length === 50 ? '+' : ''} result${hits.length === 1 ? '' : 's'}`}
+        </p>
+      )}
+      {!deferred.trim() && (
+        <p className="muted small pad-x search-tips" id="search-tips">
+          Narrow it down with <code>tag:name</code>, <code>path:folder</code>, <code>"exact words"</code> or <code>-word</code> to leave out.
         </p>
       )}
       <ul className="results" aria-label="Search results">
