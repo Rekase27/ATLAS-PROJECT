@@ -15,8 +15,11 @@ export interface LayoutJob {
   links: Uint32Array;
 }
 
-/** Milliseconds of layout work in one go before positions are handed over for drawing. */
-export const LAYOUT_SLICE_MS = 12;
+/** Messages to the layout worker: a new layout, or a dot held at a place (drag) and let go (release). */
+export type LayoutMessage =
+  | { type: 'start'; job: LayoutJob }
+  | { type: 'drag'; gen: number; index: number; x: number; y: number }
+  | { type: 'release'; gen: number; index: number };
 
 export function createLayout(job: LayoutJob): { nodes: LayoutNode[]; sim: Simulation<LayoutNode, undefined> } {
   const nodes: LayoutNode[] = [];
@@ -37,12 +40,10 @@ export function createLayout(job: LayoutJob): { nodes: LayoutNode[]; sim: Simula
   return { nodes, sim };
 }
 
-/** Steps the layout for up to `ms` milliseconds (at least once). Returns true when it has settled. */
-export function stepLayout(sim: Simulation<LayoutNode, undefined>, ms: number): boolean {
-  const until = performance.now() + ms;
-  do sim.tick();
-  while (sim.alpha() >= sim.alphaMin() && performance.now() < until);
-  return sim.alpha() < sim.alphaMin();
+/** One step of the layout. Returns true when it has settled (and nothing is being dragged). */
+export function stepLayout(sim: Simulation<LayoutNode, undefined>): boolean {
+  sim.tick();
+  return sim.alpha() < sim.alphaMin() && sim.alphaTarget() === 0;
 }
 
 export function readPositions(nodes: LayoutNode[], out: Float32Array): void {

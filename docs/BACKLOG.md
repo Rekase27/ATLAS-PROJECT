@@ -112,7 +112,8 @@ No backlog existed before 2026-12-12. This one was drafted from the approved mil
 - [x] Tap selects (inspector follows), double-tap / "Open note" opens; pan, pinch, wheel zoom, Fit; keyboard list of notes
 - [x] Promote a canvas connection between two note cards to a named relationship: name check, preview of the exact line, conflict copy if the note changed (verified in e2e)
 - [x] Performance (2,000 notes, Codespace CPU): graph build 23 ms (2,080 nodes / 9,994 edges), local graph 14 ms
-- [-] Saved graph positions, dragging dots, arrowheads for direction (non-goals for now)
+- [x] Dragging dots: done 2026-12-28 (the linked dots follow; the layout floats into place again, one step per frame, in the worker)
+- [-] Saved graph positions, arrowheads for direction (non-goals for now)
 - [-] Promote from the graph view itself (only from the canvas for now)
 - [x] Graph lag (reported on the iPad, 2026-12-28): layout moved to a worker, the viewport out of React state, off-screen items skipped, alike lines and dots drawn together, dashes and most labels left out while a crowded view moves. 1,500 notes, CPU slowed 4×: redraws while panning 6 → 19 a second; 60 at normal speed (`node tests/perf/graph.mjs`)
 - [ ] Real-iPad check: graph frame rate with a large vault, pinch feel, label legibility
