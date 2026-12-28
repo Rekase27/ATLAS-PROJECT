@@ -1,6 +1,6 @@
-import { forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from 'd3-force';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { fitRect, zoomAt, type Viewport } from '../../canvas/geometry';
+import { createLayout, readPositions, stepLayout, type LayoutJob } from '../../graph/layout';
 import { buildGraph, DEFAULT_FILTER, localGraph, type GraphFilter } from '../../graph/model';
 import { draw, hitTest, relationColor, type Palette, type Positions } from '../../graph/render';
 import type { NoteIndex } from '../../notes/noteIndex';
@@ -17,7 +17,9 @@ interface Props {
   onSelectNote: (path: string | null) => void;
 }
 
-type SimNode = SimulationNodeDatum & { id: string };
+/** Milliseconds of layout work per frame when the layout runs on the page; the rest is left for drawing and touch. */
+const STEP_BUDGET_MS = 8;
+
 type Gesture = { kind: 'pan'; start: Viewport; sx: number; sy: number; moved: boolean } | { kind: 'pinch'; start: Viewport; dist: number; mx: number; my: number };
 
 const FILTER_KEY = 'atlas.graph.filter';
@@ -42,14 +44,13 @@ export function GraphView(p: Props) {
   const [local, setLocal] = useState(p.initialLocal && !!p.current);
   const [depth, setDepth] = useState<1 | 2>(1);
   const [selected, setSelected] = useState<string | null>(null);
-  const [view, setView] = useState<Viewport>({ x: 0, y: 0, zoom: 1 });
   const container = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pos = useRef<Positions>(new Map());
   const size = useRef({ w: 0, h: 0 });
   const [palette, setPalette] = useState<Palette | null>(null);
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  // The viewport lives outside React state: panning and zooming repaint the canvas only, without re-rendering.
+  const viewRef = useRef<Viewport>({ x: 0, y: 0, zoom: 1 });
   const fitted = useRef(false);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<Gesture | null>(null);
@@ -79,19 +80,48 @@ export function GraphView(p: Props) {
 
   // ── Drawing ──────────────────────────────────────────────────────
   const frame = useRef(0);
+  /** True while a pan or pinch is moving the view. */
+  const moving = useRef(false);
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stateRef = useRef({ data, selected, relationNames, palette });
   stateRef.current = { data, selected, relationNames, palette };
-  const paint = useCallback(() => {
-    cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => {
-      const c = canvasRef.current;
-      const ctx = c?.getContext('2d');
-      const s = stateRef.current;
-      if (!c || !ctx || !s.palette) return;
-      draw(ctx, { nodes: s.data.nodes, edges: s.data.edges, pos: pos.current, view: viewRef.current, width: size.current.w, height: size.current.h, dpr: window.devicePixelRatio || 1, selected: s.selected, palette: s.palette, relationNames: s.relationNames });
-    });
+  const drawNow = useCallback(() => {
+    const c = canvasRef.current;
+    const ctx = c?.getContext('2d');
+    const s = stateRef.current;
+    if (!c || !ctx || !s.palette) return;
+    draw(ctx, { nodes: s.data.nodes, edges: s.data.edges, pos: pos.current, view: viewRef.current, width: size.current.w, height: size.current.h, dpr: window.devicePixelRatio || 1, selected: s.selected, palette: s.palette, relationNames: s.relationNames, moving: moving.current });
   }, []);
-  useEffect(paint, [paint, view, selected, data, palette]);
+  /** Draws once, at the next frame, however often it is asked. */
+  const paint = useCallback(() => {
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      drawNow();
+    });
+  }, [drawNow]);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      clearTimeout(settle.current);
+    },
+    [],
+  );
+  const setView = useCallback(
+    (v: Viewport | ((v: Viewport) => Viewport)) => {
+      viewRef.current = typeof v === 'function' ? v(viewRef.current) : v;
+      // While the view keeps moving, draw the quick version; the full one follows once it rests.
+      moving.current = true;
+      clearTimeout(settle.current);
+      settle.current = setTimeout(() => {
+        moving.current = false;
+        paint();
+      }, 150);
+      paint();
+    },
+    [paint],
+  );
+  useEffect(paint, [paint, selected, data, palette]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -108,7 +138,7 @@ export function GraphView(p: Props) {
     const ys = pts.map((q) => q.y);
     const r = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
     setView(fitRect(r, size.current.w, size.current.h, 40));
-  }, []);
+  }, [setView]);
 
   useEffect(() => {
     const el = container.current;
@@ -122,38 +152,107 @@ export function GraphView(p: Props) {
       c.style.width = `${el.clientWidth}px`;
       c.style.height = `${el.clientHeight}px`;
       // Until the first layout is fitted, keep the world origin (where the layout settles) in the middle.
-      if (!fitted.current) setView((v) => ({ ...v, x: el.clientWidth / 2, y: el.clientHeight / 2 }));
-      paint();
+      if (!fitted.current) viewRef.current = { ...viewRef.current, x: el.clientWidth / 2, y: el.clientHeight / 2 };
+      // Draw straight away: a resized canvas is blank until it is drawn again.
+      drawNow();
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [paint]);
+  }, [drawNow]);
 
   // ── Layout (d3-force); positions survive filter changes ──────────
+  // The layout runs in a background worker, so a big graph can settle while dragging and pinching stay smooth.
+  // Without workers it runs here, a few milliseconds per frame.
+  const worker = useRef<Worker | null | undefined>(undefined); // undefined: not started yet; null: unavailable
+  const gen = useRef(0);
+  useEffect(() => () => worker.current?.terminate(), []);
+
   useEffect(() => {
-    const nodes: SimNode[] = data.nodes.map((n) => ({ id: n.id, ...(pos.current.get(n.id) ?? {}) }));
-    const links: SimulationLinkDatum<SimNode>[] = data.edges.map((e) => ({ source: e.source, target: e.target }));
-    const sim: Simulation<SimNode, undefined> = forceSimulation(nodes)
-      .force('link', forceLink<SimNode, SimulationLinkDatum<SimNode>>(links).id((d) => d.id).distance(70))
-      .force('charge', forceManyBody().strength(-160).distanceMax(500))
-      .force('x', forceX(0).strength(0.04))
-      .force('y', forceY(0).strength(0.04))
-      .alphaMin(0.02);
-    const sync = () => {
-      const next: Positions = new Map();
-      for (const n of nodes) next.set(n.id, { x: n.x ?? 0, y: n.y ?? 0 });
-      pos.current = next;
+    const ids = data.nodes.map((n) => n.id);
+    const at = new Map(ids.map((id, i) => [id, i]));
+    const xy = new Float32Array(ids.length * 2).fill(NaN);
+    const live: Positions = new Map();
+    ids.forEach((id, i) => {
+      const old = pos.current.get(id);
+      if (!old) return;
+      xy[i * 2] = old.x;
+      xy[i * 2 + 1] = old.y;
+      live.set(id, { x: old.x, y: old.y });
+    });
+    pos.current = live;
+    const pairs: number[] = [];
+    for (const e of data.edges) {
+      const s = at.get(e.source);
+      const t = at.get(e.target);
+      if (s !== undefined && t !== undefined) pairs.push(s, t);
+    }
+    const job: LayoutJob = { gen: ++gen.current, count: ids.length, xy, links: Uint32Array.from(pairs) };
+
+    let stopped = false;
+    const apply = (next: Float32Array) => {
+      for (let i = 0; i < ids.length; i++) {
+        let o = live.get(ids[i]!);
+        if (!o) live.set(ids[i]!, (o = { x: 0, y: 0 }));
+        o.x = next[i * 2]!;
+        o.y = next[i * 2 + 1]!;
+      }
       paint();
     };
-    sim.on('tick', sync).on('end', () => {
-      sync();
-      if (!fitted.current) {
-        fitted.current = true;
-        fit();
+    const finish = () => {
+      if (fitted.current) return;
+      fitted.current = true;
+      fit();
+    };
+    let raf = 0;
+    const runHere = (j: LayoutJob) => {
+      const { nodes, sim } = createLayout(j);
+      const out = new Float32Array(nodes.length * 2);
+      const step = () => {
+        if (stopped) return;
+        const done = stepLayout(sim, STEP_BUDGET_MS);
+        readPositions(nodes, out);
+        apply(out);
+        if (done) finish();
+        else raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    };
+
+    if (worker.current === undefined) {
+      try {
+        worker.current = new Worker(new URL('../../graph/layoutWorker.ts', import.meta.url), { type: 'module' });
+      } catch {
+        worker.current = null;
       }
-    });
+    }
+    const w = worker.current;
+    if (!w) {
+      runHere(job);
+      return () => {
+        stopped = true;
+        cancelAnimationFrame(raf);
+      };
+    }
+    const backup: LayoutJob = { ...job, xy: job.xy.slice(), links: job.links.slice() };
+    const onMessage = (e: MessageEvent<{ gen: number; xy: Float32Array; done: boolean }>) => {
+      if (stopped || e.data.gen !== job.gen) return;
+      apply(e.data.xy);
+      if (e.data.done) finish();
+    };
+    const onError = () => {
+      // The worker could not run (an old browser, a blocked script): lay out here instead, from now on.
+      w.terminate();
+      worker.current = null;
+      if (!stopped) runHere(backup);
+    };
+    w.addEventListener('message', onMessage);
+    w.addEventListener('error', onError);
+    w.postMessage(job, [job.xy.buffer, job.links.buffer]);
     return () => {
-      sim.stop();
+      stopped = true;
+      cancelAnimationFrame(raf);
+      w.removeEventListener('message', onMessage);
+      w.removeEventListener('error', onError);
     };
   }, [data, paint, fit]);
 
@@ -234,7 +333,7 @@ export function GraphView(p: Props) {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [setView]);
 
   const toggle = (key: 'links' | 'embeds' | 'relations' | 'tags' | 'orphans', label: string) => (
     <button type="button" className="tool" aria-pressed={filter[key]} onClick={() => setFilter((f) => ({ ...f, [key]: !f[key] }))}>
