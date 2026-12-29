@@ -15,7 +15,7 @@ function fake(repoPrivate=true,truncated=false){
   return async (url,options)=>{
     requests.push(url);
     assert.equal(new URL(url).origin,'https://api.github.com');
-    assert.equal(options.redirect,'error');assert.equal(options.headers.Authorization,'Bearer fake-read-token');
+    assert.equal(options.redirect,'manual');assert.equal(options.headers.Authorization,'Bearer fake-read-token');
     const path=new URL(url).pathname.split('/repos/example/private-vault')[1];
     if(!path)return Response.json({private:repoPrivate});
     if(path.startsWith('/git/ref/heads/'))return Response.json({object:{sha:sha(1)}});
@@ -103,4 +103,17 @@ test('does not expose GET or non-MCP paths; rejects malformed or oversized JSON'
   assert.equal((await handle(new Request('https://atlas.example/mcp',{headers:h}),env,fake())).status,405);
   assert.equal((await handle(new Request('https://atlas.example/other',{headers:h}),env,fake())).status,404);
   for (const body of ['{','x'.repeat(33000)])assert.equal((await handle(new Request('https://atlas.example/mcp',{method:'POST',headers:h,body}),env,fake())).status,400);
+});
+
+test('rejects unexpected GitHub redirects without following them',async()=>{
+  let calls=0;
+  const fetcher=async (url,options)=>{
+    calls++;
+    assert.equal(options.redirect,'manual');
+    assert.equal(new URL(url).origin,'https://api.github.com');
+    return new Response(null,{status:302,headers:{Location:'https://example.invalid/never-follow'}});
+  };
+  const {result}=await call('atlas_catalog',{},fetcher);
+  assert.equal(result.isError,true);
+  assert.equal(calls,1);
 });

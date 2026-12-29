@@ -91,9 +91,9 @@ async function secretEqual(a,b) {
 }
 
 export class Vault {
-  constructor(env,fetcher=fetch) {this.env=env;this.fetcher=fetcher;this.base='https://api.github.com/repos/'+env.ATLAS_VAULT_REPO.split('/').map(encodeURIComponent).join('/');}
+  constructor(env,fetcher=(...args)=>fetch(...args)) {this.env=env;this.fetcher=fetcher;this.base='https://api.github.com/repos/'+env.ATLAS_VAULT_REPO.split('/').map(encodeURIComponent).join('/');}
   async call(path,max=MAX_TREE_BYTES) {
-    const r=await this.fetcher(this.base+path,{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+this.env.ATLAS_GITHUB_TOKEN,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'atlas-mcp'},redirect:'error',cache:'no-store'});
+    const r=await this.fetcher(this.base+path,{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+this.env.ATLAS_GITHUB_TOKEN,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'atlas-mcp'},redirect:'manual',cache:'no-store'});
     if(!r.ok) throw Error('Vault unavailable (GitHub status '+r.status+'). Check token scope and rate limit.');
     return JSON.parse(await readBounded(r,max));
   }
@@ -164,7 +164,7 @@ async function runTool(vault,name,args){
     return {commit,excerpts,skill_candidates:skills,more_notes:notes.slice(excerpts.length,excerpts.length+8),excerpt_bytes:(args.max_tokens??1800)-remaining,search:'path metadata, not semantic/full-text; refine query or read a specific note'};
   }
 }
-export async function handle(request,env,fetcher=fetch){
+export async function handle(request,env,fetcher=(...args)=>fetch(...args)){
   if(new URL(request.url).pathname!=='/mcp')return empty(404);
   if(request.headers.has('Origin')&&request.headers.get('Origin')!==new URL(request.url).origin)return empty(403);
   if(!authConfig(env))return json({error:'Atlas MCP is not configured.'},503);

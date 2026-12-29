@@ -1,6 +1,6 @@
 # Atlas remote MCP — private read-only gateway
 
-Status: implementation candidate, not deployed. This is a separate Cloudflare Worker; it does not change the PWA origin, browser files, GitHub sync, or the existing production Worker. The synced private GitHub Markdown vault remains canonical. No vault content or credentials are included in this public repository.
+Status: implementation candidate validated with the official legacy and modern MCP JavaScript clients against the local Cloudflare workerd runtime; not deployed. This is a separate Cloudflare Worker; it does not change the PWA origin, browser files, GitHub sync, or the existing production Worker. The synced private GitHub Markdown vault remains canonical. No vault content or credentials are included in this public repository.
 
 ## Decision
 
@@ -19,11 +19,13 @@ Retrieval is keyword search over paths, not body-wide or semantic search. Pass t
 
 ## Tests
 
-From the repository root, with Node 22+:
+From the repository root, with Node 22+ (development/test environment only, not required on the iPad):
 ```sh
 node --test mcp/tests/*.test.mjs
+npm ci --prefix mcp
+npm run test:integration --prefix mcp
 ```
-The tests mock GitHub and exercise the HTTP layer, token enforcement, foreign Origin rejection, modern/legacy discovery, bounded reads, lazy skill loading, SHA checks, public-repo rejection, and invalid inputs. Live Cloudflare runtime, real GitHub access, MCP Inspector and end-to-end Codex/ChatGPT connection still need verification.
+Eleven focused unit/contract tests exercise HTTP, authentication, Origin rejection, bounded reads, lazy skill loading, SHA checks, private-repo validation and invalid inputs. Two integration tests run the actual Worker module in Cloudflare workerd (Miniflare) and connect the official SDK v1.32.3 (legacy) and v2.6.0 (2026-07-28 pinned) clients. Both perform authorized catalog/context/skill retrieval, verify unchanged hashes skip blob reads and test denied requests against a mocked GitHub API. The tests caught and fixed an invalid fetch receiver and unsupported redirect mode; manual redirect handling never follows unexpected redirects. Production Worker deployment, actual GitHub credentials, Cloudflare free-tier CPU limits and end-to-end Codex/ChatGPT authentication still need verification. Test dependencies do not ship with the dependency-free Worker.
 
 ## Setup without installing a CLI on the iPad
 
@@ -49,7 +51,7 @@ For the ChatGPT web custom MCP/plugin setup, use the actual server URL and a sup
 
 Use this prompt after opening the repository in Codex:
 
-> Consult the private Atlas vault via the connected GitHub repository first. Check the latest Atlas MCP handoff and use relevant original skills on demand. Review and continue the MCP candidate under mcp/. Run the tests, validate the MCP protocol against official SDK/Inspector and the actual Cloudflare Free runtime, and complete a secure private connection if supported. Avoid altering the existing PWA deployment or storing vault data or secrets in its public repository. Keep Atlas canonical. Until a secure MCP connection works, continue targeted GitHub retrieval; write compact checkpoints using the existing authorized Atlas path. Do not bulk-install skills.
+> Consult the private Atlas vault via the connected GitHub repository first. Check the latest Atlas MCP handoff and use relevant original skills on demand. Review and continue the MCP candidate under mcp/. The official legacy and modern SDK integration tests now pass with mocked GitHub on local workerd. Run them again after changes, then validate Cloudflare Free hosting and complete a secure private connection if supported. Avoid altering the existing PWA deployment or storing vault data or secrets in its public repository. Keep Atlas canonical. Until a secure MCP connection works, continue targeted GitHub retrieval; write compact checkpoints using the existing authorized Atlas path. Do not bulk-install skills.
 
 ## Follow-up
 
