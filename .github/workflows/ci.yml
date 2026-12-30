@@ -29,6 +29,9 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run test:perf
+      - run: npm ci --prefix mcp
+      - run: npm test --prefix mcp
+      - run: npm run test:integration --prefix mcp
       - run: npx playwright install --with-deps webkit
       - run: npm run test:e2e
       - if: failure()
