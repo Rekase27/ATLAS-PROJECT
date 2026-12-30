@@ -48,7 +48,7 @@ test('legacy handshake, notification, and tool list require no vault calls',asyn
   const r=await handle(request('initialize',{protocolVersion:'2025-11-25'}),env,fail);
   assert.equal((await r.json()).result.protocolVersion,'2025-11-25');
   const list=await handle(request('tools/list'),env,fail);
-  assert.equal((await list.json()).result.tools.length,6);
+  assert.equal((await list.json()).result.tools.length,7);
   const notification=new Request('https://atlas.example/mcp',{method:'POST',headers:{Authorization:'Bearer '+env.ATLAS_MCP_TOKEN,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})});
   assert.equal((await handle(notification,env,fail)).status,202);
 });

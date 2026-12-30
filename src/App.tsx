@@ -26,6 +26,7 @@ import { BIG_NOTE_CHARS, prefetchBigEditor } from './ui/Editor';
 import { QuickSwitcher } from './ui/QuickSwitcher';
 import { SearchPanel } from './ui/SearchPanel';
 import { SettingsPanel } from './ui/SettingsPanel';
+import { AIIntegrations } from './ui/AIIntegrations';
 import { TagsPanel } from './ui/TagsPanel';
 import { CanvasPanel, canvasName } from './ui/canvas/CanvasPanel';
 import { CanvasView } from './ui/canvas/CanvasView';
@@ -61,7 +62,7 @@ function loadPrefs(): Prefs {
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | 'install' | 'storage-fix' | 'folder-actions' | 'new-folder' | 'rename-folder' | 'rename-folder-confirm' | 'trash-folder' | null;
+type DialogName = 'new' | 'trash' | 'settings' | 'ai-integrations' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | 'install' | 'storage-fix' | 'folder-actions' | 'new-folder' | 'rename-folder' | 'rename-folder-confirm' | 'trash-folder' | null;
 type SidebarTab = 'files' | 'search' | 'tags' | 'canvas' | 'graph';
 const SIDEBAR_TABS: { id: SidebarTab; label: string; icon: IconName }[] = [
   { id: 'files', label: 'Files', icon: 'files' },
@@ -1201,6 +1202,7 @@ export function App() {
               onInstall={() => setDialog('install')}
               sync={sync.status}
               onOpenSync={() => setDialog('settings')}
+              onOpenAIIntegrations={() => setDialog('ai-integrations')}
             />
             </div>
           </nav>
@@ -1532,8 +1534,10 @@ export function App() {
         }}
         backup={{ lastExport: backupState.lastExport, busy: backupBusy, onExport: () => void exportVault(), onImportFile: (f) => void startImport(f) }}
         onInstallHelp={() => setDialog('install')}
+        onOpenAIIntegrations={() => setDialog('ai-integrations')}
         sync={{ status: sync.status, onConnect: sync.connect, onSyncNow: () => void sync.syncNow(), onDisconnect: () => void sync.disconnect() }}
         />
+      <AIIntegrations open={dialog === 'ai-integrations'} onClose={() => setDialog(null)} vault={state.vault} />
       <AskClaudePanel
         open={dialog === 'ask-claude'}
         initial={askInitial}

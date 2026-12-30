@@ -1,70 +1,94 @@
-# Atlas remote MCP — private read-only gateway
+# Atlas remote MCP — private gateway
 
-Status: implementation candidate validated with the official legacy and modern MCP JavaScript clients against the local Cloudflare workerd runtime; not deployed. This is a separate Cloudflare Worker; it does not change the PWA origin, browser files, GitHub sync, or the existing production Worker. The synced private GitHub Markdown vault remains canonical. No vault content or credentials are included in this public repository.
+**Status:** 0.2.0 feature candidate, not deployed. The 0.1.0 read-only gateway can continue in use. Deploy the MCP Worker separately from the PWA; neither the public repository nor its deployment should contain private vault material or credentials.
 
-## Decision
+## Features
 
-Use a stateless read-only Streamable HTTP MCP endpoint on a separate Worker with a repository-restricted GitHub read credential. Reuse GitHub's tree metadata and blob SHAs for lightweight discovery and change detection. This keeps dependencies and infrastructure minimal. A database/vector search is unnecessary initially. Direct GitHub retrieval is still the fallback and the current way to record notes. This has less complexity than OAuth and a GitHub App but is a single-owner fixed-token prototype, not a published multi-user integration.
+Read tools (available to the original bearer):
+- `atlas_catalog`: L0 path/skill metadata and current Git commit/blob SHA.
+- `atlas_get_context`: L1/L2 ranked Markdown excerpts and candidate skills without loading their bodies.
+- `atlas_read`: L3/L4 line-based read, bounded by a conservative UTF-8 byte ceiling. Use `next_line` to continue and `if_sha` to skip an unchanged note.
+- `atlas_list_skills`: title/category/available description discovery from the existing canonical skill index, without loading individual skill bodies.
+- `atlas_get_skill`: read one selected original skill note. Read referenced files separately when necessary.
+- `atlas_search`: ranked metadata for titles, descriptions and optional synced full-note terms; related concepts expand keywords.
+- `atlas_get_changes`: compare up to 30 known paths and blob SHAs without reading bodies.
 
-## What the tools do
+Optional write tool (only with separately configured write bearer):
+- `atlas_save_checkpoint`: create/update `Codex/Checkpoints/<id>.md`, using a lowercase slug and a required current blob SHA to replace existing text. No arbitrary paths or deletes. Maximum 16,000 UTF-8 bytes. No secrets; simple credential detection is not a complete secret scanner.
 
-- `atlas_catalog`: L0 path and skill metadata with a branch commit and blob SHAs.
-- `atlas_get_context`: L1/L2 ranked Markdown excerpts; returns candidate skills without loading their bodies.
-- `atlas_read`: L3/L4 bounded line-based note read; use `next_line` to continue and `if_sha` to skip an unchanged, already-read note.
-- `atlas_list_skills`: discover original Claude skills by folder and filename without loading the large skill index or all skill contents.
-- `atlas_get_skill`: read one selected original skill; references and missing supporting files are not invented.
-- `atlas_get_changes`: compare up to 30 known paths and SHAs without loading file bodies.
+Each request checks that the configured repository is private and pins its catalog to the current commit. Only regular Markdown files with safe paths are accessible. Different requests may see different commits. Notes over 96 KB, trees over 2 MB, certain long lines and files outside the index limits require direct GitHub retrieval. Output budgets are byte caps, not exact model-token counts. Use targeted searches and follow SHA/line references rather than loading all notes or skills.
 
-Retrieval is keyword search over paths, not body-wide or semantic search. Pass the project name and meaningful keywords or a folder prefix. The excerpt budget is a conservative UTF-8 byte cap, **not** an exact model-token count; JSON framing, paths and metadata add overhead. Default excerpts are small; increase the budget or follow `next_line` to read a complete relevant skill. A single longer line, oversized note (>96 KB), truncated/oversized tree (>2 MB JSON), or incompatible file must be read directly through GitHub. The snapshot is pinned by commit and its blob entries; different tool calls may see a newer commit, so compare SHAs. Files beginning with a dot, images, symlinks, and reserved internal paths are not served. Only Markdown in the configured private repo is served. A maximum of six context note reads per request avoids unbounded GitHub requests; no shared data cache or logs.
+## Setup from an iPad (no local CLI)
 
-## Tests
+### Existing read-only gateway
 
-From the repository root, with Node 22+ (development/test environment only, not required on the iPad):
-```sh
-node --test mcp/tests/*.test.mjs
-npm ci --prefix mcp
-npm run test:integration --prefix mcp
-```
-Eleven focused unit/contract tests exercise HTTP, authentication, Origin rejection, bounded reads, lazy skill loading, SHA checks, private-repo validation and invalid inputs. Two integration tests run the actual Worker module in Cloudflare workerd (Miniflare) and connect the official SDK v1.32.3 (legacy) and v2.6.0 (2026-07-28 pinned) clients. Both perform authorized catalog/context/skill retrieval, verify unchanged hashes skip blob reads and test denied requests against a mocked GitHub API. The tests caught and fixed an invalid fetch receiver and unsupported redirect mode; manual redirect handling never follows unexpected redirects. Production Worker deployment, actual GitHub credentials, Cloudflare free-tier CPU limits and end-to-end Codex/ChatGPT authentication still need verification. Test dependencies do not ship with the dependency-free Worker.
+1. Create or reuse a **separate** Cloudflare Worker on your own account (Free plan is the intended starting point). Use the Cloudflare Workers Builds Git integration for this repo with root directory `mcp` and deployment command `npx wrangler deploy` (runs on Cloudflare, not the iPad). Deploy both module files, `worker.mjs` and `integrations.mjs`; pasting the entry module alone is not sufficient.
+2. Create a fine-grained, expiring GitHub token restricted to your one **private** vault repo, Contents Read-only.
+3. Worker Settings → Variables and Secrets:
+   - `ATLAS_VAULT_REPO` (text): private vault owner/name.
+   - `ATLAS_VAULT_BRANCH` (optional text): defaults to `main`.
+   - `ATLAS_GITHUB_TOKEN` (secret): read-only GitHub token.
+   - `ATLAS_MCP_TOKEN` (secret): independent random bearer, at least 32 characters (prefer 32 random bytes encoded as hex/base64url).
+4. Deploy and retain the HTTPS `https://<worker>.<account>.workers.dev/mcp` URL. Test authorized tools/list and a selected read, plus unauthorized denial. Never remove authentication or commit credentials to the source repository.
 
-## Setup without installing a CLI on the iPad
+### Optional dashboard, search index and activity
 
-1. Create a **separate** Worker named `atlas-mcp` in the Cloudflare dashboard, on the Free plan. Do not replace the existing PWA Worker. Connect this repository and choose the MCP directory as the root for a Workers Build (deploy command `npx wrangler deploy`, run by Cloudflare's build service, not on your device), or use the dashboard Worker editor to paste `mcp/worker.mjs` as the module entry. Do not grant the public repository any vault access via a committed token.
-2. In GitHub **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, create a new, expiring token restricted to the one private vault repo, Contents **Read-only** (metadata read is automatic). Do not reuse the PWA's read/write token. Keep the secret in the dashboard, never in chat or source.
-3. In the MCP Worker's Settings → Variables and Secrets, set:
-   - `ATLAS_VAULT_REPO` (text): the private vault's owner/name.
-   - `ATLAS_VAULT_BRANCH` (text, optional): `main`.
-   - `ATLAS_GITHUB_TOKEN` (secret): the new read-only token.
-   - `ATLAS_MCP_TOKEN` (secret): a separate random token with at least 32 characters (prefer 32 cryptographically random bytes encoded as hex/base64url, using a password manager).
-4. Deploy this Worker and copy its HTTPS URL with `/mcp`. The unconfigured Worker returns 503, unauthenticated requests return 401; it never falls back to anonymous access. Do not add CORS or remove authentication to make a client connect.
-5. Test with MCP Inspector or a compatible client using header `Authorization: Bearer <ATLAS_MCP_TOKEN>`. Verify `tools/list`, an authorized query, unauthorized access, and a SHA-skipped read. Revoke/rotate secrets if exposed. Do not paste secrets into Codex prompts.
+1. Upgrade the PWA and Worker to the new release together. In Cloudflare, set:
+   - `ATLAS_DASHBOARD_ORIGIN` (text): the exact HTTPS origin of the PWA, without a trailing slash.
+   - `ATLAS_DASHBOARD_TOKEN` (secret): a separate high-entropy bearer, never the GitHub, read-MCP or write token.
+2. For body-term indexing and optional activity, create a **private per-owner Workers KV namespace** in your account and bind it to the Worker as `ATLAS_DATA` (Settings → Bindings). Do not share a namespace between owners. Dashboard connection and description search work without KV.
+3. For recent activity, opt in by setting `ATLAS_ACTIVITY_ENABLED` to the string `true`. Default is off. Only timestamp, tool, success, selected source/excerpt bytes and an estimated avoided-token count are recorded. Events expire after seven days; the dashboard shows at most 30. KV is eventually consistent; failures may omit events. Review the [KV limits](https://developers.cloudflare.com/kv/platform/limits/) and [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) before enabling, and disable optional features if Free plan quotas are inadequate.
+4. Open Atlas → AI Integrations (also in Settings). Enter the Worker's `workers.dev` URL and the dashboard token. The URL may persist locally but the token is cleared when the panel closes. Refresh verifies the live server; it does not prove that every AI client is connected.
+5. Sync the PWA vault to GitHub first. If desired, explicitly confirm and publish the index from the dashboard. The app generates normalized unique terms from full eligible note bodies with note paths and Git blob hashes; the Worker verifies the hashes against the current private repo. Skill bodies and hidden paths are not indexed. The payload is limited to 650 notes / 850 KB; per-note and overall limits can omit or partially cover notes. The index contains sensitive vocabulary and paths, and is not encrypted by the app or safe to publish publicly. Republish after syncing changes. Stale matches are excluded automatically; outdated vocabulary remains in the KV value until replacement or deletion. Delete the `atlas-search-v1` key in your private namespace to remove the index; remove the binding and disable logging if you no longer use them. The app does not send raw note bodies in this index request.
+6. Dashboard CORS accepts only the configured PWA origin. The dashboard credential authorizes dashboard/status and index publication only; it never authorizes agent tools. The PWA does not send its GitHub sync token to the Worker.
 
-For a local or hosted Codex configuration supporting a remote MCP bearer secret, configure the URL plus a secure environment secret (example only):
+### Optional scoped checkpoint writing
+
+Leave disabled unless needed. In GitHub, create another fine-grained expiring token restricted to the private vault repo, Contents Read and write. In the Worker, set `ATLAS_GITHUB_WRITE_TOKEN` and an independent random `ATLAS_MCP_WRITE_TOKEN` (at least 32 characters). The GitHub token itself is repo-wide; the Worker enforces the narrower checkpoint path. Grant the write bearer only to a trusted agent. Keep other clients on the original read-only token. Updating an existing checkpoint needs its current blob hash. A stale hash fails instead of overwriting. Revoke the write bearer and GitHub write token to disable the capability.
+
+### Client configuration
+
+Codex, in environments supporting remote MCP and a bearer environment secret (example, do not put actual secrets in a prompt):
 ```toml
 [mcp_servers.atlas]
-url = "https://atlas-mcp.<your-subdomain>.workers.dev/mcp"
+url = "https://atlas-mcp.<account>.workers.dev/mcp"
 bearer_token_env_var = "ATLAS_MCP_TOKEN"
 ```
-For the ChatGPT web custom MCP/plugin setup, use the actual server URL and a supported authentication option that sends the fixed bearer token, if available for your account/workspace. Some surfaces require OAuth 2.1 instead; do not choose unauthenticated mode. In that case continue using the existing GitHub connector until OAuth is implemented. No public plugin submission is intended.
 
-## Codex handoff
+Claude Code, in its supported client environment, use HTTP transport and a secure environment variable for the bearer, for example in local/project MCP configuration:
+```json
+{
+  "mcpServers": {
+    "atlas": {
+      "type": "http",
+      "url": "https://atlas-mcp.<account>.workers.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer ${ATLAS_MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+Verify official client configuration support for the version in use. See [Claude Code MCP](https://code.claude.com/docs/en/mcp). This is a setup example, **not** a live Claude connection. Claude web/iPad and ChatGPT custom connectors may require a supported OAuth flow; this Worker does not provide OAuth. Do not select anonymous access. Until compatible secure authentication is available, continue using targeted GitHub retrieval / Atlas Ask AI instead.
 
-Use this prompt after opening the repository in Codex:
+## Verification
 
-> Consult the private Atlas vault via the connected GitHub repository first. Check the latest Atlas MCP handoff and use relevant original skills on demand. Review and continue the MCP candidate under mcp/. The official legacy and modern SDK integration tests now pass with mocked GitHub on local workerd. Run them again after changes, then validate Cloudflare Free hosting and complete a secure private connection if supported. Avoid altering the existing PWA deployment or storing vault data or secrets in its public repository. Keep Atlas canonical. Until a secure MCP connection works, continue targeted GitHub retrieval; write compact checkpoints using the existing authorized Atlas path. Do not bulk-install skills.
+From the repository root in a development environment (no local iPad CLI needed):
+```sh
+npm ci
+npm run build
+npm test
+npm ci --prefix mcp
+npm test --prefix mcp
+npm run test:integration --prefix mcp
+```
 
-## Follow-up
+The MCP unit/contract tests cover request validation, auth role isolation, origin and credential checks, private repo enforcement, lazy skill loads, SHA checking, index freshness and scoped writes. Runtime tests use official legacy and modern MCP clients against the local Cloudflare workerd runtime with mocked GitHub. These are not production deployment, real credentials, or e2e Claude/Codex tests.
 
-- Confirm actual free-plan CPU usage with a realistic vault. GitHub subrequests and rate limits still apply. No paid services or embeddings required for this first version.
-- Add paginated/full-text retrieval and a lightweight, generated skill metadata index if the path search is insufficient. Keep the large original index and all original skills unchanged.
-- Consider an OAuth 2.1 resource-server integration for interactive ChatGPT/Claude connection if fixed tokens are unsupported, and verify token audience and access controls.
-- Add checkpoint writes only after defining constrained paths, conflict handling and a separate opt-in write credential. The initial MCP gateway is intentionally read-only.
-- Measure retrieval input tokens on representative tasks with and without the gateway rather than claiming a percentage reduction.
+## Remaining work
 
-References:
-- https://developers.cloudflare.com/agents/model-context-protocol/guides/remote-mcp-server/
-- https://developers.cloudflare.com/workers/platform/limits/
-- https://modelcontextprotocol.io/specification/2025-11-25/basic/transports
-- https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
-- https://developers.openai.com/plugins/deploy/connect-chatgpt
-- https://developers.openai.com/plugins/build/auth
+- Test real read and optional write roles, CORS, KV, and realistic-vault Free plan CPU/quotas before deployment.
+- Measure actual retrieval token usage on representative projects before claiming savings.
+- Consider true embedding-based semantic retrieval only if concept-expanded lexical matching is insufficient.
+- Design and verify OAuth 2.1 resource-server authentication for interactive web/iPad clients if needed.
+- Follow the [update log](../docs/CHANGELOG.md) and [security review](../docs/SECURITY.md).

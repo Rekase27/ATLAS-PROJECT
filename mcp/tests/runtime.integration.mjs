@@ -39,8 +39,8 @@ for (const mode of ['legacy','modern']) test('official '+mode+' MCP client again
   const mf=new Miniflare(convertV4MiniflareOptions({
     name:'atlas-mcp-integration',
     rootPath:ROOT,
-    modules:true,
-    scriptPath:join(ROOT,'worker.mjs'),
+    modulesRoot:ROOT,
+    modules:[{type:'ESModule',path:join(ROOT,'worker.mjs')},{type:'ESModule',path:join(ROOT,'integrations.mjs')}],
     compatibilityDate:'2026-12-17',
     bindings:{ATLAS_MCP_TOKEN:token,ATLAS_GITHUB_TOKEN:githubToken,ATLAS_VAULT_REPO:repo},
     outboundService:mockGithub,
@@ -55,7 +55,7 @@ for (const mode of ['legacy','modern']) test('official '+mode+' MCP client again
     const transport=new Transport(url,{requestInit:{headers:{Authorization:'Bearer '+token}}});
     await client.connect(transport);
     const listed=await client.listTools();
-    assert.equal(listed.tools.length,6);
+    assert.equal(listed.tools.length,7);
     assert.ok(listed.tools.every(t=>t.annotations?.readOnlyHint===true));
     assert.equal(outbound.length,0);
     const call=async(name,args)=>{
