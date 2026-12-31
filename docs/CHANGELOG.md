@@ -1,6 +1,6 @@
 # Atlas update log
 
-## Unreleased — AI Integrations / MCP 0.2.0 (2026-12-30)
+## AI Integrations / MCP 0.2.0 — 2026-12-31
 
 ### Added
 - **AI Integrations** in the sidebar and Settings: connection status, live skill and tool counts, index coverage, optional checkpoint-write status, recent activity, and this release summary.
@@ -16,8 +16,8 @@
 - Browser dashboard secrets stay in memory while the panel is open; the endpoint URL alone may be saved locally. The term index contains private vocabulary and paths even though raw note bodies are not uploaded. Use only private storage and a trusted Worker.
 - Gateway remains read-only for the existing MCP token; the write token is independently revocable.
 
-### Known limitations / pending release
-- Not deployed from this feature branch. The previous 0.1.0 gateway and production PWA are unchanged.
+### Known limitations
+- Released to the production Atlas PWA and the owner's separate MCP Worker after [PR #16](https://github.com/Rekase27/ATLAS-PROJECT/pull/16) passed CI, including WebKit E2E and MCP runtime tests. Each owner must still configure private dashboard authentication and optionally publish their own index. Authenticated production client and populated-vault checks remain pending.
 - Search is bounded lexical full-note-term search with a small synonym/concept dictionary, not true embedding-based semantic search. Large notes, obvious credential patterns, unsynced notes, and notes outside index limits may be skipped; edit/sync and republish to refresh. Skill descriptions depend on the maintained canonical skill index.
 - Activity is best-effort and can lag or be incomplete; Free plan quotas and realistic-vault CPU usage require deployment verification.
 - A true OAuth connector for Claude web/iPad or ChatGPT is not included; documented Claude Code bearer configuration still needs a live client check.
@@ -27,4 +27,4 @@
 
 - Separate authenticated read-only Worker, six MCP tools for catalog, context, note reads, skill discovery, individual skills and change detection.
 - Path-based search, byte-bounded excerpts and SHA-based unchanged checks; private GitHub vault remains canonical.
-- No dashboard or persistent search/analytics storage; previous deployment remains separate.
+- No dashboard or persistent search/analytics storage in this baseline; the MCP Worker remains separate from the PWA.
