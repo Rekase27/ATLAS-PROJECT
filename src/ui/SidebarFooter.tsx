@@ -16,6 +16,7 @@ export function SidebarFooter(p: {
   onInstall?: () => void;
   sync?: SyncStatus;
   onOpenSync?: () => void;
+  onOpenAIIntegrations?: () => void;
 }) {
   return (
     <div className="sidebar-footer">
@@ -49,6 +50,7 @@ export function SidebarFooter(p: {
           Install on Home Screen
         </button>
       )}
+      {p.onOpenAIIntegrations && <button type="button" className="footer-row" onClick={p.onOpenAIIntegrations} data-testid="ai-integrations-button"><Icon name="sparkle" size={18} /> AI Integrations</button>}
       <button type="button" className="footer-row" onClick={p.onOpenTrash} data-testid="trash-button">
         <Icon name="trash" size={18} />
         Trash <span className="footer-count">({p.trashCount})</span>

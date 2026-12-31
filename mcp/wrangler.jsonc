@@ -1,0 +1,12 @@
+// Deploy separately from the static PWA. Never put credentials in this file.
+// Optional: bind a private per-owner KV namespace as ATLAS_DATA in the dashboard.
+// Set the origin and independent tokens in Worker settings; activity and writes default off.
+{
+  "name": "atlas-mcp",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "keep_vars": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}

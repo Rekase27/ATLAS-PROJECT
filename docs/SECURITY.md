@@ -74,3 +74,13 @@ The owner asked for ATLAS to be Claude's second brain, which means notes leave t
 - SVG is allowed because an SVG shown through `<img>` never runs scripts or loads other resources.
 - Only paths inside the vault resolve (no `..` above the root, never `.atlas/` or `.trash/`); names are sanitised and
   new images never overwrite an existing file. Files over 25 MB are refused (picking, import).
+
+## AI Integrations / MCP 0.2 candidate (2026-12-30, unreleased)
+
+New trust boundary, separate from GitHub sync: the PWA may contact a user-entered HTTPS `*.workers.dev` origin after the user explicitly connects. Both CSP definitions now allow that domain family; the client validates the Workers URL, passes only the dedicated dashboard token, omits cookies, and refuses redirects. The Worker enforces the exact configured PWA origin and independent credentials. Its private-vault checks and bounded reads remain active. This does not authenticate arbitrary origins or authorize other users to access the owner's vault.
+
+- Read, dashboard and optional write bearers are separate. Existing read clients cannot call checkpoint writes. Write requests are constrained to a checkpoint slug/path and verified SHA; the underlying write GitHub credential itself has repo-level scope. No delete API.
+- Dashboard index publishing is explicit and uses paths, SHA and normalized note words. Vocabulary can reveal sensitive content: the private owner must trust their Worker and KV namespace. Obvious credential patterns are skipped, not a guarantee of secret detection. Stale entries are ignored in retrieval, not immediately erased from KV. Delete the index key in Cloudflare to remove it.
+- Optional analytics defaults off, retains up to seven days, and stores no raw queries, note bodies, note paths, credentials or client identity. The token estimate is not a billing or model-token metric. KV is eventually consistent and best-effort.
+- Dashboard tokens are kept only in panel memory, not persisted in the vault, localStorage or service-worker cache. Local storage saves only the URL. Checkpoint bodies must not contain credentials.
+- Required before release: verify real Worker binding configuration, origin restriction, revoked/invalid token handling, Free-plan limits, index and activity behavior, and the target iPad. No OAuth or multi-tenant shared server is included.

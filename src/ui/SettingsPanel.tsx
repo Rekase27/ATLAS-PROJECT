@@ -38,6 +38,7 @@ export function SettingsPanel({
   vault,
   onOpenFinding,
   onInstallHelp,
+  onOpenAIIntegrations,
   sync,
 }: {
   open: boolean;
@@ -48,6 +49,7 @@ export function SettingsPanel({
   vault: Vault;
   onOpenFinding: (f: CheckFinding) => void;
   onInstallHelp?: () => void;
+  onOpenAIIntegrations?: () => void;
   sync?: Parameters<typeof SyncSection>[0];
 }) {
   const [trashBytes, setTrashBytes] = useState<number | null>(null);
@@ -71,6 +73,7 @@ export function SettingsPanel({
     <Dialog title="Settings" open={open} onClose={onClose}>
       <BackupSection {...backup} showRisk={report !== null && report.persisted === false && !report.standalone} />
       {sync && <SyncSection {...sync} />}
+      {onOpenAIIntegrations && <section className="settings-section"><h3>AI Integrations</h3><button type="button" className="btn" onClick={onOpenAIIntegrations}>Manage Atlas MCP</button></section>}
       <section aria-labelledby="env-heading" className="settings-section">
         <h3 id="env-heading">This device</h3>
         {report ? (

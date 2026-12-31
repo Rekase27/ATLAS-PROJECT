@@ -18,7 +18,7 @@ Markdown files are the source of truth for note content.
 First-time e2e setup: `npx playwright install --with-deps webkit`.
 WebKit on Linux approximates iPad Safari; it does not replace testing on a real iPad.
 
-See `docs/ARCHITECTURE.md` and `docs/BACKLOG.md`.
+See [Architecture](docs/ARCHITECTURE.md), [Backlog](docs/BACKLOG.md), [Update log](docs/CHANGELOG.md), and [MCP setup](mcp/README.md).
 
 ## License
 
