@@ -1,5 +1,5 @@
 // ATLAS service worker — app-shell caching only. It never caches or touches vault data.
-const CACHE = 'atlas-shell-v5'; // v5: AI Integrations app shell; drops old cached assets.
+const CACHE = 'atlas-shell-v6'; // v6: anchored sidebar footer; drops old cached assets.
 // v3: works under any base path (GitHub Pages serves ATLAS from /ATLAS-PROJECT/)
 // The folder this worker is served from: '/' locally, '/ATLAS-PROJECT/' on GitHub Pages.
 const BASE = new URL('./', self.location).pathname;
