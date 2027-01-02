@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Vault } from '../vault/vault';
 import { GitHubApi, RemoteMovedError } from '../sync/github';
 import { clearSyncConfig, loadSyncConfig, loadSyncState, parseRepo, saveSyncConfig, saveSyncState, type SyncConfig } from '../sync/config';
-import { syncOnce, type SyncResult } from '../sync/sync';
+import { syncOnce, type SyncResult, type SyncProgress } from '../sync/sync';
 import { AGENTS_NOTE, AGENTS_NOTE_PATH, CLAUDE_NOTE, CLAUDE_NOTE_PATH } from '../sync/claudeNote';
 
 export type SyncStatus =
   | { kind: 'off' }
   | { kind: 'idle'; repo: string; lastSync?: string; last?: SyncResult }
-  | { kind: 'syncing'; repo: string; lastSync?: string }
-  | { kind: 'error'; repo: string; message: string; lastSync?: string };
+  | { kind: 'syncing'; repo: string; lastSync?: string; last?: SyncResult; progress?:SyncProgress }
+  | { kind: 'error'; repo: string; message: string; lastSync?: string; last?: SyncResult };
 
 /** While the app is open and visible, sync this often (plus on opening, on returning to the app and on leaving it). */
 const INTERVAL_MS = 60_000;
@@ -18,10 +18,11 @@ const INTERVAL_MS = 60_000;
  * Keeps the vault in step with a private GitHub repository (see src/sync/sync.ts).
  * `beforeSync` flushes unsaved typing; `afterLocalChange` refreshes the tree, index and open note.
  */
-export function useSync(vault: Vault | null, beforeSync: () => Promise<unknown>, afterLocalChange: (paths: string[]) => Promise<void>) {
+export function useSync(vault: Vault | null, beforeSync: () => Promise<boolean>, afterLocalChange: (paths: string[]) => Promise<void>) {
   const [status, setStatus] = useState<SyncStatus>({ kind: 'off' });
   const config = useRef<SyncConfig | null>(null);
   const running = useRef<Promise<void> | null>(null);
+  const last = useRef<SyncResult | undefined>(undefined);
   const hooks = useRef({ beforeSync, afterLocalChange });
   hooks.current = { beforeSync, afterLocalChange };
 
@@ -31,28 +32,31 @@ export function useSync(vault: Vault | null, beforeSync: () => Promise<unknown>,
     if (!vault || !config.current) return;
     if (running.current) return running.current; // one sync at a time; callers share it
     const cfg = config.current;
-    const run = (async () => {
+    const execute = async () => {
       let state = await loadSyncState(vault, cfg);
-      setStatus({ kind: 'syncing', repo: repoName(), ...(state.lastSync ? { lastSync: state.lastSync } : {}) });
+      setStatus({ kind: 'syncing', repo: repoName(), ...(last.current?{last:last.current}:{}), ...(state.lastSync ? { lastSync: state.lastSync } : {}) });
       try {
-        await hooks.current.beforeSync();
+        if (!(await hooks.current.beforeSync())) throw new Error('Sync paused: the current note has unsaved changes.');
         const api = new GitHubApi(cfg.owner, cfg.repo, cfg.token, cfg.branch);
+        const progress=(value:SyncProgress)=>setStatus(s=>s.kind==='syncing'?{...s,progress:value}:s);
         let out;
         try {
-          out = await syncOnce(vault, api, state);
+          out = await syncOnce(vault, api, state, new Date(), progress);
         } catch (e) {
           if (!(e instanceof RemoteMovedError)) throw e;
-          out = await syncOnce(vault, api, state); // the branch moved under us: once more from the new head
+          out = await syncOnce(vault, api, state, new Date(), progress); // the branch moved under us: once more from the new head
         }
         state = out.state;
+        last.current=out.result;
         await saveSyncState(vault, cfg, state);
         if (out.result.localChanged.length) await hooks.current.afterLocalChange(out.result.localChanged);
         setStatus({ kind: 'idle', repo: repoName(), last: out.result, ...(state.lastSync ? { lastSync: state.lastSync } : {}) });
       } catch (e) {
         const message = !navigator.onLine ? 'Offline. ATLAS will sync when you are back online.' : e instanceof Error ? e.message : String(e);
-        setStatus({ kind: 'error', repo: repoName(), message, ...(state.lastSync ? { lastSync: state.lastSync } : {}) });
+        setStatus({ kind: 'error', repo: repoName(), message, ...(last.current?{last:last.current}:{}), ...(state.lastSync ? { lastSync: state.lastSync } : {}) });
       }
-    })();
+    };
+    const run = navigator.locks ? navigator.locks.request("atlas:sync",execute) : execute();
     running.current = run;
     try {
       await run;
@@ -143,6 +147,7 @@ export function useSync(vault: Vault | null, beforeSync: () => Promise<unknown>,
     await running.current?.catch(() => undefined);
     await clearSyncConfig(vault);
     config.current = null;
+    last.current=undefined;
     setStatus({ kind: 'off' });
   }, [vault]);
 

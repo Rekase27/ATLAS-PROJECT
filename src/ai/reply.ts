@@ -31,6 +31,7 @@ function firstMarkdownBlock(lines: string[]): string | null {
     let inner: { ch: string; len: number } | null = null;
     let end = -1;
     for (let j = i + 1; j < lines.length; j++) {
+      if (end !== -1 && OPEN_MD.test(lines[j]!.trim())) break;
       const f = FENCE.exec(lines[j]!.trim());
       if (!f) continue;
       const fch = f[1]![0]!;

@@ -113,6 +113,7 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
     [request, selected, contents, rewrite],
   );
   const words = useMemo(() => countWords(message), [message]);
+  const approxTokens=useMemo(()=>Math.ceil(new TextEncoder().encode(message).length/4),[message]);
   const ready = request.trim() !== '' && selected.length > 0;
 
   const matches = useMemo(() => {
@@ -188,6 +189,7 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
               <li key={p}>
                 <span className="ask-note-name">{noteTitle(p)}</span>
                 {folderOf(p) && <span className="muted ask-note-folder">{folderOf(p)}</span>}
+                <span className="muted small">{initial.includes(p)?'Open note':'Selected'} · ~{Math.ceil(new TextEncoder().encode(contents[p]??'').length/4)} tokens</span>
                 <button type="button" className="icon-btn" aria-label={`Remove ${noteTitle(p)}`} onClick={() => remove(p)}>
                   <Icon name="close" size={18} />
                 </button>
@@ -198,7 +200,7 @@ export function AskClaudePanel({ open, initial, index, vault, target, onClose, o
           <p className="muted">No notes selected yet.</p>
         )}
         <p className="ask-summary" data-testid="ask-summary">
-          {plural(selected.length, 'note')} · about {words.toLocaleString('en-US')} words
+          {plural(selected.length, 'note')} · about {words.toLocaleString('en-US')} words · ~{approxTokens.toLocaleString()} tokens (estimate)
         </p>
 
         <label className="field">

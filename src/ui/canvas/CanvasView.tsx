@@ -74,7 +74,7 @@ export function CanvasView(p: Props) {
   viewRef.current = view;
 
   const { setText, status, flush } = useAutosave({
-    save: (content, hash) => p.vault.saveCanvas(p.snapshot.path, content, hash),
+    save: (path, content, hash) => p.vault.saveCanvas(path, content, hash),
     path: p.snapshot.path,
     initialContent: p.snapshot.content,
     initialHash: p.snapshot.hash,
@@ -92,7 +92,7 @@ export function CanvasView(p: Props) {
   }, [flush, p.flushRef]);
 
   useEffect(() => {
-    localStorage.setItem(VIEW_KEY(p.snapshot.path), JSON.stringify(view));
+    try { localStorage.setItem(VIEW_KEY(p.snapshot.path), JSON.stringify(view)); } catch { /* preferences are optional */ }
   }, [view, p.snapshot.path]);
 
   // ── Document updates ──────────────────────────────────────────────

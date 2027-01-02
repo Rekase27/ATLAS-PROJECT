@@ -35,7 +35,7 @@ test('dashboard connects explicitly, shows verified metrics and clears dashboard
     await dialog.getByLabel('Dashboard token').fill(fakeToken);
     await dialog.getByRole('button',{name:'Connect',exact:true}).click();
     await expect(dialog.getByText('Connected',{exact:true})).toBeVisible();
-    await expect(dialog.getByText('319',{exact:true})).toBeVisible();
+    await expect(dialog.locator('.ai-metrics').getByText('319',{exact:true})).toBeVisible();
     await expect(dialog.getByText('300',{exact:true})).toBeVisible();
     await expect(dialog.getByText('Context retrieved',{exact:true})).toBeVisible();
     await expect(dialog.getByRole('button',{name:'Publish / refresh index'})).toBeDisabled();

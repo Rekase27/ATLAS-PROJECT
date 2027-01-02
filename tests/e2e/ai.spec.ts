@@ -59,7 +59,7 @@ test('starts with only the open note and copies the exact message', async ({ bro
     await note(page, 'A', 'see [[B]]');
     await page.getByRole('button', { name: 'Ask AI' }).click();
     await expect(panel(page)).toBeVisible();
-    await expect(panel(page).getByTestId('ask-selected').getByRole('listitem')).toHaveText(['A']);
+    await expect(panel(page).getByTestId('ask-selected').locator('.ask-note-name')).toHaveText(['A']);
     await expect(panel(page).getByRole('button', { name: /all notes/i })).toHaveCount(0);
     await expect(panel(page).getByRole('button', { name: 'Share…' })).toHaveCount(0); // no Share sheet here
     await panel(page).getByRole('button', { name: 'Add linked notes' }).click();
@@ -67,8 +67,8 @@ test('starts with only the open note and copies the exact message', async ({ bro
     await expect(linked).not.toBeChecked();
     await linked.check();
     await panel(page).getByRole('button', { name: 'Add selected' }).click();
-    await expect(panel(page).getByTestId('ask-selected').getByRole('listitem')).toHaveText(['A', 'B']);
-    await expect(panel(page).getByTestId('ask-summary')).toHaveText(/^2 notes · about \d+ words$/);
+    await expect(panel(page).getByTestId('ask-selected').locator('.ask-note-name')).toHaveText(['A', 'B']);
+    await expect(panel(page).getByTestId('ask-summary')).toHaveText(/^2 notes · about \d+ words · ~\d+ tokens \(estimate\)$/);
     await panel(page).getByRole('button', { name: 'Summarize' }).click();
     const preview = await panel(page).getByTestId('ask-preview').textContent();
     expect(preview).toContain('=== Note: A.md ===\nsee [[B]]');

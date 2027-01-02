@@ -1,3 +1,5 @@
+import { NoteHistory } from './ui/NoteHistory';
+import { useAppUpdate } from './app/useAppUpdate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyReply, BeforeCopyError, saveAsNew, undoApply } from './ai/apply';
 import { handoffTarget } from './ai/target';
@@ -50,19 +52,21 @@ import { CANVAS_DIR, CANVAS_EXT, type NoteSnapshot, type Vault } from './vault/v
 const PREFS_KEY = 'atlas.ui.v1';
 interface Prefs {
   sidebar: boolean;
+  sidebarWidth: number;
+  denseTree: boolean;
   inspector: boolean;
   mode: ViewMode;
 }
 function loadPrefs(): Prefs {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
-    return { sidebar: p.sidebar !== false, inspector: p.inspector === true, mode: p.mode === 'preview' ? 'preview' : 'edit' };
+    return { sidebar: p.sidebar !== false, sidebarWidth: typeof p.sidebarWidth==='number'&&Number.isFinite(p.sidebarWidth)?Math.min(480,Math.max(230,p.sidebarWidth)):304, denseTree:p.denseTree===true, inspector: p.inspector === true, mode: p.mode === 'preview' ? 'preview' : 'edit' };
   } catch {
-    return { sidebar: true, inspector: false, mode: 'edit' };
+    return { sidebar: true, sidebarWidth:304, denseTree:false, inspector: false, mode: 'edit' };
   }
 }
 
-type DialogName = 'new' | 'trash' | 'settings' | 'ai-integrations' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | 'install' | 'storage-fix' | 'folder-actions' | 'new-folder' | 'rename-folder' | 'rename-folder-confirm' | 'trash-folder' | null;
+type DialogName = 'history' | 'new' | 'trash' | 'settings' | 'ai-integrations' | 'rename' | 'rename-confirm' | 'create-link' | 'switcher' | 'new-canvas' | 'trash-canvas' | 'promote' | 'import' | 'trash-browser' | 'ask-claude' | 'reply' | 'install' | 'storage-fix' | 'folder-actions' | 'new-folder' | 'rename-folder' | 'rename-folder-confirm' | 'trash-folder' | null;
 type SidebarTab = 'files' | 'search' | 'tags' | 'canvas' | 'graph';
 const SIDEBAR_TABS: { id: SidebarTab; label: string; icon: IconName }[] = [
   { id: 'files', label: 'Files', icon: 'files' },
@@ -88,6 +92,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function App() {
   const { state, reload } = useVault();
+  const update = useAppUpdate();
   const compact = useMediaQuery('(max-width: 700px)');
   const [installHidden, setInstallHidden] = useState(() => installHintDismissed());
   const [prefs, setPrefs] = useState(loadPrefs);
@@ -132,7 +137,7 @@ export function App() {
 
   const vault = state.status === 'ready' ? state.vault : null;
 
-  useEffect(() => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)), [prefs]);
+  useEffect(() => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* optional preferences */ } }, [prefs]);
   useEffect(() => {
     if (!compact) setOverlay(null);
   }, [compact]);
@@ -297,6 +302,7 @@ export function App() {
     await rebuildIndex();
     const open = noteRef.current;
     if (vault && open && paths.includes(open.path)) {
+      if (!(await ensureSaved())) return;
       try {
         setNote(await vault.read(open.path));
         setOpenId((n) => n + 1);
@@ -994,7 +1000,7 @@ export function App() {
   const linkCount = renamePlan ? renamePlan.affected.reduce((n, a) => n + a.links, 0) : 0;
 
   return (
-    <div className={`app ${compact ? 'compact' : ''}`}>
+    <div className={`app ${compact ? 'compact' : ''} ${prefs.denseTree ? 'dense-tree' : ''}`}>
       <header className="toolbar">
         <button type="button" className="icon-btn" onClick={() => toggle('sidebar')} aria-label="Toggle sidebar" aria-pressed={sidebarVisible} title={`Sidebar (${shortcutLabel('toggle-sidebar')})`}>
           <Icon name="sidebar" />
@@ -1091,9 +1097,10 @@ export function App() {
         </div>
       )}
 
-      <div className="panes">
+      {update.waiting && <div className="update-notice" role="status"><span>{update.error || 'Atlas update ready'}</span><button type="button" className="btn small" disabled={update.applying} onClick={()=>void update.apply(ensureSaved)}>{update.applying?'Updating…':'Save & update'}</button></div>}
+      <div className="panes" inert={update.applying}>
         {sidebarVisible && (
-          <nav className="sidebar" aria-label="Vault">
+          <nav className="sidebar" aria-label="Vault" style={compact?undefined:{width:`min(${prefs.sidebarWidth}px, 48vw)`}}>
             <div
               className="rail"
               role="tablist"
@@ -1138,75 +1145,82 @@ export function App() {
               ))}
             </div>
             <div className="sidebar-panel">
-            <div className="pane-head">
-              <h2 className="pane-title">{SIDEBAR_TABS.find((t) => t.id === sidebarTab)?.label}</h2>
-              {sidebarTab === 'files' && (
-                <button type="button" className="icon-btn" onClick={() => newFolderIn('')} aria-label="New folder" title="New folder">
-                  <Icon name="folder-plus" />
-                </button>
-              )}
-              {compact && (
-                <button type="button" className="icon-btn" onClick={() => setOverlay(null)} aria-label="Close sidebar">
-                  <Icon name="close" />
-                </button>
-              )}
-            </div>
-            {sidebarTab === 'files' &&
-              (state.tree.length ? (
-                <div className="tree-wrap" data-drop-root>
-                  <FileTree nodes={state.tree} selected={selected} onSelect={openNote} onFolderActions={openFolderActions} onMove={moveByDrag} />
+              <div className="sidebar-scroll">
+                <div className="pane-head">
+                  <h2 className="pane-title">{SIDEBAR_TABS.find((t) => t.id === sidebarTab)?.label}</h2>
+                  {sidebarTab === 'files' && (
+                    <button type="button" className="icon-btn" onClick={() => newFolderIn('')} aria-label="New folder" title="New folder">
+                      <Icon name="folder-plus" />
+                    </button>
+                  )}
+                  {compact && (
+                    <button type="button" className="icon-btn" onClick={() => setOverlay(null)} aria-label="Close sidebar">
+                      <Icon name="close" />
+                    </button>
+                  )}
                 </div>
-              ) : (
-                <p className="muted pad">No notes yet.</p>
-              ))}
-            {sidebarTab === 'search' && (
-              <SearchPanel index={index} indexVersion={indexVersion} query={searchQuery} focusToken={searchFocus} onQuery={setSearchQuery} onOpen={openNote} />
-            )}
-            {sidebarTab === 'canvas' && (
-              <CanvasPanel
-                canvases={canvases}
-                active={mainView === 'canvas' ? (canvas?.path ?? null) : null}
-                onOpen={openCanvas}
-                onNew={() => {
-                  setDialogError(null);
-                  setDialog('new-canvas');
-                }}
-              />
-            )}
-            {sidebarTab === 'graph' && (
-              <div className="panel">
-                <button type="button" className="btn wide" onClick={() => void openGraph(false)}>
-                  Open graph
-                </button>
-                <button type="button" className="btn wide" disabled={!note} onClick={() => void openGraph(true)}>
-                  {note ? `Local graph of “${noteTitle(note.path)}”` : 'Local graph (open a note first)'}
-                </button>
-                <p className="muted small pad-x">The graph shows links, embeds, tags and relationships from your notes. It never changes them.</p>
+                {sidebarTab === 'files' &&
+                  (state.tree.length ? (
+                    <div className="tree-wrap" data-drop-root>
+                      <div className="tree-options"><button type="button" className="btn small" aria-pressed={prefs.denseTree} onClick={()=>setPrefs(p=>({...p,denseTree:!p.denseTree}))}>{prefs.denseTree?'Comfortable':'Compact'}</button></div>
+                      <FileTree nodes={state.tree} selected={selected} onSelect={openNote} onFolderActions={openFolderActions} onMove={moveByDrag} />
+                    </div>
+                  ) : (
+                    <p className="muted pad">No notes yet.</p>
+                  ))}
+                {sidebarTab === 'search' && (
+                  <SearchPanel index={index} indexVersion={indexVersion} query={searchQuery} focusToken={searchFocus} onQuery={setSearchQuery} onOpen={openNote} />
+                )}
+                {sidebarTab === 'canvas' && (
+                  <CanvasPanel
+                    canvases={canvases}
+                    active={mainView === 'canvas' ? (canvas?.path ?? null) : null}
+                    onOpen={openCanvas}
+                    onNew={() => {
+                      setDialogError(null);
+                      setDialog('new-canvas');
+                    }}
+                  />
+                )}
+                {sidebarTab === 'graph' && (
+                  <div className="panel">
+                    <button type="button" className="btn wide" onClick={() => void openGraph(false)}>
+                      Open graph
+                    </button>
+                    <button type="button" className="btn wide" disabled={!note} onClick={() => void openGraph(true)}>
+                      {note ? `Local graph of “${noteTitle(note.path)}”` : 'Local graph (open a note first)'}
+                    </button>
+                    <p className="muted small pad-x">The graph shows links, embeds, tags and relationships from your notes. It never changes them.</p>
+                  </div>
+                )}
+                {sidebarTab === 'tags' && <TagsPanel index={index} indexVersion={indexVersion} selected={selectedTag} onSelect={setSelectedTag} onOpen={openNote} />}
               </div>
-            )}
-            {sidebarTab === 'tags' && <TagsPanel index={index} indexVersion={indexVersion} selected={selectedTag} onSelect={setSelectedTag} onOpen={openNote} />}
-            <SidebarFooter
-              key={backupTick}
-              trashCount={trashCount}
-              reminder={reminder}
-              storage={storageMon.level}
-              storagePct={storageMon.pct}
-              exportBusy={backupBusy !== null}
-              onExport={() => void exportVault()}
-              onDismissReminder={() => {
-                dismissReminder(Date.now());
-                setBackupTick((n) => n + 1);
-              }}
-              onOpenTrash={() => setDialog('trash-browser')}
-              showInstall={showInstallHint}
-              onInstall={() => setDialog('install')}
-              sync={sync.status}
-              onOpenSync={() => setDialog('settings')}
-              onOpenAIIntegrations={() => setDialog('ai-integrations')}
-            />
+              <SidebarFooter
+                key={backupTick}
+                trashCount={trashCount}
+                reminder={reminder}
+                storage={storageMon.level}
+                storagePct={storageMon.pct}
+                exportBusy={backupBusy !== null}
+                onExport={() => void exportVault()}
+                onDismissReminder={() => {
+                  dismissReminder(Date.now());
+                  setBackupTick((n) => n + 1);
+                }}
+                onOpenTrash={() => setDialog('trash-browser')}
+                showInstall={showInstallHint}
+                onInstall={() => setDialog('install')}
+                sync={sync.status}
+                onOpenSync={() => setDialog('settings')}
+                onOpenAIIntegrations={() => setDialog('ai-integrations')}
+              />
             </div>
           </nav>
         )}
+        {sidebarVisible && !compact && <div className="sidebar-resize" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={230} aria-valuemax={480} aria-valuenow={prefs.sidebarWidth} tabIndex={0}
+          onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);}}
+          onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))setPrefs(p=>({...p,sidebarWidth:Math.max(230,Math.min(480,Math.round(e.clientX)))}));}}
+          onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setPrefs(p=>({...p,sidebarWidth:Math.max(230,Math.min(480,p.sidebarWidth+(e.key==='ArrowRight'?16:-16)))}));}}}/>}
         <main className={mainView !== 'note' ? 'main canvas-main' : 'main'}>
           {mainView === 'graph' ? (
             <GraphView
@@ -1265,6 +1279,7 @@ export function App() {
             onNewNote={() => run('new-note')}
             onImportFile={(f) => void startImport(f)}
             onTrash={() => setDialog('trash')}
+            onHistory={async()=>{if(await ensureSaved())setDialog('history');}}
             onRename={() => {
               setDialogError(null);
               setDialog('rename');
@@ -1527,6 +1542,7 @@ export function App() {
         onRebuildIndex={rebuildIndex}
         onOpenTrash={() => setDialog('trash-browser')}
         vault={state.vault}
+        onRecovery={async (path) => { setDialog(null); await reload(); await rebuildIndex(); if(path.endsWith('.canvas'))await openCanvas(path);else if(path.toLowerCase().endsWith('.md'))await openNote(path);else setToast('Recovered as '+path); }}
         onOpenFinding={(f) => {
           setDialog(null);
           if (f.path.endsWith('.canvas')) void openCanvas(f.path);
@@ -1537,6 +1553,7 @@ export function App() {
         onOpenAIIntegrations={() => setDialog('ai-integrations')}
         sync={{ status: sync.status, onConnect: sync.connect, onSyncNow: () => void sync.syncNow(), onDisconnect: () => void sync.disconnect() }}
         />
+      <NoteHistory open={dialog==='history'} vault={state.vault} note={note} onClose={()=>setDialog(null)} onRestored={path=>{setDialog(null);void (async()=>{await reload();await rebuildIndex();await openNote(path);})();}}/>
       <AIIntegrations open={dialog === 'ai-integrations'} onClose={() => setDialog(null)} vault={state.vault} />
       <AskClaudePanel
         open={dialog === 'ask-claude'}

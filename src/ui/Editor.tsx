@@ -54,7 +54,7 @@ const imagesIn = (list: FileList | null | undefined) =>
 /** Plain Markdown source editor. Remount with key={path} for each note. */
 export function Editor({ vault, note, onSaved, onConflict, onSaveError, flushRef, insertRef, onAddImages }: Props) {
   const { text, setText, status, error, flush } = useAutosave({
-    save: (content, hash) => vault.save(note.path, content, hash),
+    save: (path, content, hash) => vault.save(path, content, hash),
     path: note.path,
     initialContent: note.content,
     initialHash: note.hash,

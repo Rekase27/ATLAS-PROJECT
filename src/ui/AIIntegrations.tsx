@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog } from './Dialog';
-import { buildSearchIndex, dashboardRequest, isSkillNote, type DashboardStatus } from '../ai/integrations';
+import { buildSearchIndex, dashboardRequest, isSkillNote, type DashboardStatus, type ContextPreview } from '../ai/integrations';
 import type { Vault } from '../vault/vault';
 
 const ENDPOINT_KEY='atlas:ai-endpoint-v1';
@@ -21,14 +21,18 @@ export function AIIntegrations({open,onClose,vault}:{open:boolean;onClose:()=>vo
   const [notice,setNotice]=useState('');
   const [confirmed,setConfirmed]=useState(false);
   const [progress,setProgress]=useState('');
+  const [query,setQuery]=useState('');
+  const [preview,setPreview]=useState<ContextPreview|null>(null);
+  const [previewBusy,setPreviewBusy]=useState(false);
+  const [previewError,setPreviewError]=useState('');
   const operation=useRef(0);
   useEffect(()=>{
-    if(!open){operation.current++;setToken('');setStatus(null);setState('idle');setConfirmed(false);setError('');setNotice('');return;}
+    if(!open){operation.current++;setQuery('');setPreview(null);setPreviewBusy(false);setPreviewError('');setToken('');setStatus(null);setState('idle');setConfirmed(false);setError('');setNotice('');return;}
     let live=true;vault.listNotes().then(paths=>{if(live)setLocal({notes:paths.length,skills:paths.filter(isSkillNote).length});},()=>{if(live)setLocal(null);});
     return ()=>{live=false;};
   },[open,vault]);
   const reset=(kind:'endpoint'|'token',value:string)=>{
-    operation.current++;setStatus(null);setError('');setNotice('');setState('idle');setConfirmed(false);
+    operation.current++;setPreview(null);setPreviewBusy(false);setPreviewError('');setStatus(null);setError('');setNotice('');setState('idle');setConfirmed(false);
     if(kind==='endpoint')setEndpoint(value);else setToken(value);
   };
   const connect=async()=>{
@@ -54,7 +58,14 @@ export function AIIntegrations({open,onClose,vault}:{open:boolean;onClose:()=>vo
     }catch(e){if(operation.current===op)setError(e instanceof Error?e.message:'Index publication failed.');}
     finally{if(operation.current===op){setState('ready');setProgress('');}}
   };
-  const busy=state==='checking'||state==='publishing';
+  const inspect=async()=>{
+    const op=++operation.current;setPreview(null);setPreviewBusy(true);setPreviewError('');
+    try{const result=await dashboardRequest<ContextPreview>(endpoint,token,'context',{query:query.trim(),max_tokens:1800});
+      if(operation.current===op)setPreview(result);
+    }catch(e){if(operation.current===op)setPreviewError(e instanceof Error?e.message:String(e));}
+    finally{if(operation.current===op)setPreviewBusy(false);}
+  };
+  const busy=previewBusy||state==='checking'||state==='publishing';
   const events=status?.activity.events??[];
   const recentAvoided=events.reduce((total,e)=>total+e.estimated_avoided_tokens,0);
   return <Dialog title="AI Integrations" open={open} onClose={onClose} wide>
@@ -79,18 +90,29 @@ export function AIIntegrations({open,onClose,vault}:{open:boolean;onClose:()=>vo
     <section className="settings-section ai-section">
       <h3>Knowledge retrieval</h3>
       <p className="muted small">Skills are discovered by title and description. Publishing an index enables body-term search with related concepts.</p>
-      {status?.index_enabled?<><p>{status.index_count} current of {status.index_total} published notes · {status.index_omitted} skipped · {status.index_partial} partial</p>
+      {status?.index_enabled?<><dl className="props"><dt>Synced knowledge notes</dt><dd>{status.note_count}</dd><dt>Synced skills (separate)</dt><dd>{status.skill_count}</dd><dt>Current indexed notes</dt><dd>{status.index_count}</dd><dt>Stale / deleted published entries</dt><dd>{Math.max(0,status.index_total-status.index_count)}</dd><dt>Not currently indexed</dt><dd>{Math.max(0,status.note_count-status.index_count)}</dd><dt>Skipped on last publish</dt><dd>{status.index_omitted}</dd><dt>Partial published entries</dt><dd>{status.index_partial}</dd></dl>
+        {local&&<p className="muted small">On this device: {local.notes} Markdown files, including {local.skills} skills. Skills are discovered separately and do not count against the note index.</p>}
         <p className="muted small">{status.index_updated?`Last published ${new Date(status.index_updated).toLocaleString()}`:'No index published.'}</p>
         <label className="ai-confirm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy}/><span>Publish searchable terms and note paths to my private Worker storage. Only exact synced versions will be searchable.</span></label>
         <button type="button" className="btn" disabled={busy||!confirmed} onClick={()=>void publish()}>{state==='publishing'?'Publishing…':'Publish / refresh index'}</button>
         {progress&&<p role="status" className="muted small">{progress}</p>}{notice&&<p role="status" className="ok">{notice}</p>}
       </>:<p className="muted">Connect a Worker with private index storage to publish an index.</p>}
     </section>
+    {status&&<section className="settings-section ai-section">
+      <h3>Context inspector</h3><p className="muted small">Preview current MCP retrieval for a task. This is not a past Codex call. The query and result are not retained in activity storage.</p>
+      <label className="field"><span>Task or project keywords</span><input maxLength={300} value={query} onChange={e=>{setQuery(e.target.value);setPreview(null);}} disabled={busy}/></label>
+      <button className="btn" disabled={busy||!query.trim()} onClick={()=>void inspect()}>{previewBusy?'Checking…':'Preview context'}</button>
+      {previewError&&<p className="error-text" role="alert">{previewError}</p>}
+      {preview&&<div className="ai-activity" data-testid="context-preview"><p className="muted small">{preview.search} · approximately {Math.ceil(preview.excerpt_bytes/4)} excerpt tokens (not billed usage)</p>
+        <h4>Note excerpts</h4>{preview.notes.length?preview.notes.map(n=><div className="ai-event" key={n.path}><div><strong>{n.path}</strong><small>{n.skipped??(n.matches.length?'Matched: '+n.matches.join(', '):n.body_indexed?'Indexed match':'Path match')}</small></div><span>{n.skipped?'Skipped':'~'+Math.ceil(n.bytes/4)+' tokens'}</span></div>):<p>No matching notes.</p>}
+        <h4>Skill candidates (not loaded)</h4>{preview.skills.length?preview.skills.map(n=><div className="ai-event" key={n.path}><div><strong>{n.path}</strong><small>{n.matches.length?'Matched: '+n.matches.join(', '):'Path / description match'}</small></div></div>):<p>No matching skills.</p>}
+      </div>}
+    </section>}
     <section className="settings-section ai-section">
       <div className="ai-section-title"><h3>Recent activity</h3><span className="muted small">Last 30 events · up to 7 days</span></div>
       {status?.activity.enabled&&!status.activity.unavailable?<><div className="ai-metrics two"><div><span>Recorded calls</span><strong>{events.length}</strong></div><div><span>Estimated tokens avoided</span><strong>{format(recentAvoided)}</strong></div></div>
         <p className="muted small">Approximation from selected source bytes not returned (4 bytes/token). Not billed usage or measured end-to-end savings.</p>
-        {events.length?<div className="ai-activity">{events.map((e,i)=><div className="ai-event" key={e.at+'-'+i}><div><strong>{labels[e.tool]??'Atlas request'}</strong><small>{new Date(e.at).toLocaleString()}</small></div><span className={e.ok?'ok':'fail'}>{e.ok?'Success':'Failed'}</span></div>)}</div>:<p className="muted">No recent calls recorded.</p>}
+        {events.length?<div className="ai-activity">{events.map((e,i)=><div className="ai-event" key={e.at+'-'+i}><div><strong>{labels[e.tool]??'Atlas request'}</strong><small>{new Date(e.at).toLocaleString()} · {format(e.excerpt_bytes)} excerpt bytes / {format(e.source_bytes)} source bytes</small></div><span className={e.ok?'ok':'fail'}>{e.ok?'Success':'Failed'}</span></div>)}</div>:<p className="muted">No recent calls recorded.</p>}
       </>:<p className="muted">{status?.activity.unavailable?'Activity storage temporarily unavailable.':'Activity is not connected or logging is disabled.'}</p>}
     </section>
     <section className="settings-section ai-section">

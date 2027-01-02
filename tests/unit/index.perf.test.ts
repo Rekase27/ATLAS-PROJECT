@@ -105,4 +105,4 @@ test.skipIf(!process.env.ATLAS_PERF)(`backup performance with ${N} notes: export
   expect(r.written).toHaveLength(N);
   const scale = N / 5000;
   for (const ms of [exportMs, planMs, applyMs, checkMs]) expect(ms).toBeLessThan(BUDGET.backupStepMs * scale);
-});
+}, 30_000); // Four separately budgeted phases may legitimately exceed Vitest's 5s default.

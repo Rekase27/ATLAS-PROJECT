@@ -71,7 +71,8 @@ function visibleRows(nodes: TreeNode[], collapsed: Set<string>, parent: string |
  * Home/End, Enter/Space activates. Tap and click work as before.
  */
 export function FileTree({ nodes, selected, onSelect, onFolderActions, onMove }: Props) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => { try { const v=JSON.parse(localStorage.getItem("atlas:collapsed-folders")??"[]");return new Set(Array.isArray(v)?v.filter(x=>typeof x==="string"):[]); }catch{return new Set();} });
+  useEffect(()=>{try{localStorage.setItem("atlas:collapsed-folders",JSON.stringify([...collapsed].slice(0,2000)));}catch{/* optional */}},[collapsed]);
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const rows = useMemo(() => visibleRows(nodes, collapsed), [nodes, collapsed]);
@@ -250,7 +251,7 @@ export function FileTree({ nodes, selected, onSelect, onFolderActions, onMove }:
 
   return (
     <>
-    <ul className={over === '' ? 'tree drop-root' : 'tree'} role="tree" aria-label="Notes" ref={listRef} onKeyDown={onKeyDown} onClickCapture={(e) => justDragged.current && (e.preventDefault(), e.stopPropagation())}>
+    <div className="tree-options"><button className="btn small" type="button" onClick={()=>setCollapsed(new Set())}>Expand all</button><button className="btn small" type="button" onClick={()=>{const paths:string[]=[];const visit=(list:TreeNode[])=>{for(const n of list)if(n.kind==='folder'){paths.push(n.path);visit(n.children);}};visit(nodes);setCollapsed(new Set(paths));}}>Collapse all</button></div><ul className={over === '' ? 'tree drop-root' : 'tree'} role="tree" aria-label="Notes" ref={listRef} onKeyDown={onKeyDown} onClickCapture={(e) => justDragged.current && (e.preventDefault(), e.stopPropagation())}>
       {nodes.map((n) => (
         <TreeItem
           key={n.path}

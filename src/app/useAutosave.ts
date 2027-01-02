@@ -1,3 +1,4 @@
+import { sha256 } from '../storage/hash';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { STORAGE_OK_EVENT, isQuotaError } from '../storage/quota';
 import type { SaveResult } from '../vault/vault';
@@ -6,7 +7,7 @@ export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 
 interface Options {
   /** Hash-checked save, e.g. vault.save or vault.saveCanvas bound to the path. */
-  save: (content: string, baseHash: string) => Promise<SaveResult>;
+  save: (path: string, content: string, baseHash: string) => Promise<SaveResult>;
   path: string;
   initialContent: string;
   initialHash: string;
@@ -31,7 +32,8 @@ export function useAutosave({ save, path, initialContent, initialHash, delayMs =
   const hashRef = useRef(initialHash);
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stoppedRef = useRef(false); // after a conflict this editor no longer writes to `path`
+  const activePathRef = useRef(path);
+  const notifiedPathRef = useRef(path);
   const statusRef = useRef<SaveStatus>('saved');
   statusRef.current = status;
   const cbRef = useRef({ onSaved, onConflict, onError, save });
@@ -45,28 +47,34 @@ export function useAutosave({ save, path, initialContent, initialHash, delayMs =
     }
     let ok = true;
     chainRef.current = chainRef.current.then(async () => {
-      const content = textRef.current;
-      if (stoppedRef.current || content === savedRef.current) return;
-      setStatus('saving');
-      try {
-        const r = await cbRef.current.save(content, hashRef.current);
-        if (r.status === 'conflict') {
-          stoppedRef.current = true;
+      while (textRef.current !== savedRef.current) {
+        const content = textRef.current;
+        const target = activePathRef.current;
+        setStatus('saving');
+        try {
+          const r = await cbRef.current.save(target, content, hashRef.current);
+          if (r.status === 'conflict') {
+            activePathRef.current = r.conflictPath;
+            hashRef.current = await sha256(content);
+          } else {
+            hashRef.current = r.hash;
+            cbRef.current.onSaved(target, content, r.hash);
+          }
           savedRef.current = content;
-          cbRef.current.onConflict(path, r.conflictPath, content);
+          setError(null);
+        } catch (e) {
+          ok = false;
+          setError(isQuotaError(e) ? 'storage is full' : e instanceof Error ? e.message : String(e));
+          setStatus('error');
+          cbRef.current.onError?.(path, e, textRef.current);
           return;
         }
-        hashRef.current = r.hash;
-        savedRef.current = content;
-        setError(null);
-        cbRef.current.onSaved(path, content, r.hash);
-        setStatus(textRef.current === content ? 'saved' : 'dirty');
-      } catch (e) {
-        ok = false;
-        setError(isQuotaError(e) ? 'storage is full' : e instanceof Error ? e.message : String(e));
-        setStatus('error');
-        cbRef.current.onError?.(path, e, content);
       }
+      if (activePathRef.current !== notifiedPathRef.current) {
+        notifiedPathRef.current = activePathRef.current;
+        cbRef.current.onConflict(path, activePathRef.current, savedRef.current);
+      }
+      setStatus('saved');
     });
     return chainRef.current.then(() => ok);
   }, [path]);

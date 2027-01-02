@@ -4,6 +4,8 @@ export const MAX_INDEX_BYTES = 850_000;
 export const MAX_INDEX_DOCS = 650;
 export type IndexedNote = { path: string; sha: string; terms: string; partial: boolean };
 export type SearchIndex = { version: 1; docs: IndexedNote[]; omitted: number };
+export type ContextPreviewEntry = {path:string;size:number;bytes:number;matches:string[];body_indexed:boolean;skipped?:string};
+export type ContextPreview = {commit:string;search:string;notes:ContextPreviewEntry[];skills:ContextPreviewEntry[];excerpt_bytes:number};
 export type ActivityEvent = { at: number; tool: string; ok: boolean; source_bytes: number; excerpt_bytes: number; estimated_avoided_tokens: number };
 export type DashboardStatus = {
   connected: boolean; version: string; commit: string; tools: number; skill_count: number; note_count: number;
@@ -60,10 +62,14 @@ export async function buildSearchIndex(vault: Pick<Vault, 'listNotes' | 'read'>,
   }
   return {version:1,docs,omitted};
 }
-export async function dashboardRequest<T>(raw: string,token: string,path:'status'|'index',body?:SearchIndex,fetcher:typeof fetch=(...a)=>fetch(...a)):Promise<T>{
+export async function dashboardRequest<T>(raw: string,token: string,path:'status'|'index'|'context',body?:SearchIndex|{query:string;max_tokens:number},fetcher:typeof fetch=(...a)=>fetch(...a)):Promise<T>{
   const origin=dashboardOrigin(raw);
   if(token.length<32||token.length>3000)throw new Error('Enter the separate dashboard token.');
-  const response=await fetcher(origin+'/dashboard/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
-  if(!response.ok)throw new Error(response.status===401?'Dashboard token was rejected.':response.status===503?'Dashboard support is not configured on this Worker.':response.status===409?'Private index storage is not configured.':`Worker returned ${response.status}. Check the Worker setup and allowed PWA origin.`);
-  return await response.json() as T;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+    const response=await fetcher(origin+'/dashboard/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+    if(!response.ok)throw new Error(response.status===404&&path==='context'?'Update the private Atlas MCP Worker to enable context previews.':response.status===401?'Dashboard token was rejected.':response.status===503?'Dashboard support is not configured on this Worker.':response.status===409?'Private index storage is not configured.':`Worker returned ${response.status}. Check the Worker setup and allowed PWA origin.`);
+    return await response.json() as T;
+    } finally { clearTimeout(timer); }
 }

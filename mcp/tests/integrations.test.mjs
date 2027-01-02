@@ -37,6 +37,7 @@ function fake({existing=false}={}){
   if(path.endsWith('/git/ref/heads/main'))return json({object:{sha:sha(1)}});
   if(path.endsWith('/git/commits/'+sha(1)))return json({tree:{sha:sha(2)}});
   if(path.endsWith('/git/trees/'+sha(2)))return json({truncated:false,tree:[{...note,type:'blob',mode:'100644'},...(existing?[{path:'Codex/Checkpoints/progress.md',sha:sha(7),size:10,type:'blob',mode:'100644'}]:[])]});
+  if(path.endsWith('/git/blobs/'+note.sha))return json({sha:note.sha,encoding:'base64',content:btoa('authentication notes '.padEnd(note.size,' '))});
   if(path.endsWith('/contents/Codex/Checkpoints/progress.md')){
     assert.equal(options.headers.Authorization,'Bearer write-token');
     assert.equal(options.method,'PUT');
@@ -93,4 +94,18 @@ test('dashboard credential cannot call MCP and write feature off by default',asy
  assert.equal((await handle(rpc('atlas_catalog',{},env.ATLAS_DASHBOARD_TOKEN),env,f.mock)).status,401);
  const disabled={...env,ATLAS_GITHUB_WRITE_TOKEN:undefined};
  assert.equal((await handle(rpc('atlas_save_checkpoint',{id:'progress',content:'Hello'},env.ATLAS_MCP_WRITE_TOKEN),disabled,f.mock)).status,401);
+});
+
+test('context preview requires dashboard authorization and returns no raw note bodies or activity records',async()=>{
+  const kv=memoryKV(),e={...env,ATLAS_DATA:kv},f=fake();
+  await handle(dash('index',undefined,undefined,index),e,f.mock);
+  const request=dash('context',undefined,undefined,{query:'authentication',max_tokens:1800});
+  const r=await handle(request,e,f.mock);
+  assert.equal(r.status,200);
+  const body=await r.json();
+  assert.ok(Array.isArray(body.notes));
+  assert.ok(body.notes.some(n=>n.bytes>0));
+  assert.ok(body.notes.every(n=>!Object.hasOwn(n,'text')&&!Object.hasOwn(n,'content')));
+  assert.equal([...kv.data.keys()].filter(k=>k.startsWith('activity:')).length,0);
+  assert.equal((await handle(dash('context',env.ATLAS_MCP_TOKEN,undefined,{query:'authentication'}),e,f.mock)).status,401);
 });

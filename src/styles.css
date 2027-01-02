@@ -306,7 +306,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 
 /* ── Milestone 7: backup, trash, vault check, storage notices ───── */
 .button-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.sidebar-footer { position: sticky; bottom: 0; margin-top: auto; background: var(--surface); border-top: 1px solid var(--border); padding: var(--space-2) var(--space-3); }
+.sidebar-footer { background: var(--surface); border-top: 1px solid var(--border); padding: var(--space-2) var(--space-3); }
 .footer-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0 0 var(--space-2); padding: var(--space-2); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn-fg); font-size: var(--text-sm); }
 .footer-notice span { flex: 1 1 100%; }
 .footer-notice .btn.small { margin-left: 0; }
@@ -328,7 +328,6 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 
 .sidebar { display: flex; flex-direction: column; }
 .sidebar > * { flex-shrink: 0; }
-.sidebar > .sidebar-footer { margin-top: auto; }
 
 /* ── Milestone 8: Ask Claude hand-off ───────────────────────────── */
 .dialog.wide { width: min(94vw, 680px); }
@@ -448,9 +447,13 @@ label.btn { cursor: pointer; }
 .rail-btn.active::before {
   content: ''; position: absolute; left: -6px; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
 }
-.sidebar-panel { min-width: 0; display: flex; flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.sidebar-panel > * { flex-shrink: 0; }
-.sidebar-panel > .sidebar-footer { margin-top: auto; }
+.sidebar-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* Keep the footer out of the scrolling tree. In WebKit a sticky footer in a long
+   flex scroller can float over rows, especially during sync/layout updates. */
+.sidebar-scroll { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+.sidebar-scroll > * { flex-shrink: 0; }
+.sidebar-scroll > .tree-wrap { flex: 1 0 auto; }
+.sidebar-panel > .sidebar-footer { flex: none; max-height: 65%; overflow-y: auto; }
 .sidebar .pane-head { padding: var(--space-4) var(--space-2) var(--space-2) var(--space-4); min-height: 60px; }
 .sidebar .pane-title {
   margin: 0; font-family: var(--font-display); font-size: 21px; font-weight: 600; letter-spacing: -0.005em;
@@ -628,3 +631,15 @@ html { overscroll-behavior: none; }
 .ai-changelog { padding-left:var(--space-6); color:var(--muted); }
 .ai-changelog li { margin:var(--space-2) 0; }
 @media(max-width:440px){.ai-metrics{grid-template-columns:1fr 1fr;}.ai-metrics:not(.two)>div:last-child{grid-column:1/-1;}.ai-integration-head{flex-wrap:wrap;}}
+
+/* Local history and iPad workspace controls retain Atlas's existing palette. */
+.history-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); margin:var(--space-3) 0; }
+.history-compare section { min-width:0; border:1px solid var(--border); border-radius:var(--radius); padding:var(--space-3); }
+.history-compare pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:40vh; overflow:auto; font:inherit; }
+.tree-options { display:flex; gap:4px; flex-wrap:wrap; padding:4px 8px; }
+.tree-options .btn.small { min-height:32px; font-size:12px; }
+.dense-tree .tree-row { font-size:13px; min-height:36px; }
+.sidebar-resize { flex:0 0 9px; margin-left:-4px; margin-right:-5px; z-index:2; cursor:col-resize; touch-action:none; }
+.sidebar-resize:hover,.sidebar-resize:focus-visible { background:var(--accent-soft); outline:2px solid var(--accent); }
+.update-notice { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 14px; background:var(--accent-soft); }
+@media(max-width:700px) { .history-compare { grid-template-columns:1fr; } .dense-tree .tree-row { min-height:44px; } }
