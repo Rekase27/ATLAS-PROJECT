@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { CHECK_TITLES, checkVault, type CheckFinding, type CheckKind, type CheckReport } from '../vault/check';
+import type { RecoveryEntry } from '../storage/recovery';
 import type { Vault } from '../vault/vault';
 
 const ORDER = Object.keys(CHECK_TITLES) as CheckKind[];
 
-export function VaultCheckSection({ vault, onOpen }: { vault: Vault; onOpen: (f: CheckFinding) => void }) {
+export function VaultCheckSection({ vault, onOpen, onRecovery }: { vault: Vault; onOpen: (f: CheckFinding) => void; onRecovery:(path:string)=>void }) {
+  const [recoveries,setRecoveries]=useState<RecoveryEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<CheckReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -19,6 +21,7 @@ export function VaultCheckSection({ vault, onOpen }: { vault: Vault; onOpen: (f:
           setError(null);
           try {
             setReport(await checkVault(vault));
+            setRecoveries(await vault.recoveryEntries());
           } catch (e) {
             setError(e instanceof Error ? e.message : String(e));
           } finally {
@@ -66,6 +69,7 @@ export function VaultCheckSection({ vault, onOpen }: { vault: Vault; onOpen: (f:
               );
             })
           )}
+          {recoveries.length>0&&<section><h4>Interrupted writes ({recoveries.length})</h4><p className="muted small">Verified previous copies are retained. Recovering creates a new file without replacing the current one.</p><ul className="link-list">{recoveries.map(r=><li key={r.id}><span>{r.path}</span> <button className="btn small" disabled={busy} onClick={async()=>{setBusy(true);try{onRecovery(await vault.recoverAsCopy(r));}catch(e){setError(String(e));}finally{setBusy(false);}}}>Recover as copy</button></li>)}</ul></section>}
           <p className="muted small">The check only reads your files. It never changes them.</p>
         </div>
       )}

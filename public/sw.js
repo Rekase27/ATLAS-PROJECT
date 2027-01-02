@@ -1,50 +1,46 @@
-// ATLAS service worker — app-shell caching only. It never caches or touches vault data.
-const CACHE = 'atlas-shell-v6'; // v6: anchored sidebar footer; drops old cached assets.
-// v3: works under any base path (GitHub Pages serves ATLAS from /ATLAS-PROJECT/)
-// The folder this worker is served from: '/' locally, '/ATLAS-PROJECT/' on GitHub Pages.
+// ATLAS — release-scoped shell cache; never caches vault contents.
 const BASE = new URL('./', self.location).pathname;
-const PRECACHE = ['', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'].map((p) => BASE + p);
+const PREFIX = `atlas-shell:${BASE}:`;
+const CACHE = PREFIX + '__BUILD_VERSION__';
+const BUILD_ASSETS = [];
+const PRECACHE = ['', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', ...BUILD_ASSETS].map(p => BASE + p);
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)));
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache =>
+    cache.addAll(PRECACHE.map(url => new Request(new URL(url, self.location), { cache: 'reload' })))
+  ));
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))),
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k))
+  )));
 });
 
-self.addEventListener('fetch', (event) => {
+// Do not activate over other open editors. The current editor requests this only after flushing.
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'ATLAS_APPLY_UPDATE') return;
+  event.waitUntil((async () => {
+    const clients = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+      .filter(c => new URL(c.url).origin === self.location.origin && new URL(c.url).pathname.startsWith(BASE));
+    if (clients.length !== 1 || clients[0].id !== event.source?.id) {
+      event.ports[0]?.postMessage({ ok: false });
+      return;
+    }
+    event.ports[0]?.postMessage({ ok: true });
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('fetch', event => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
-
+  if (req.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return;
   if (req.mode === 'navigate') {
-    // Network first so updates arrive; fall back to the cached shell offline.
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) caches.open(CACHE).then((c) => c.put(BASE, res.clone()));
-          return res;
-        })
-        .catch(() => caches.match(BASE).then((r) => r || Response.error())),
-    );
+    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(BASE)) || fetch(req)));
     return;
   }
-
-  // Hashed build assets are immutable: cache first.
-  event.respondWith(
-    caches.match(req).then(
-      (hit) =>
-        hit ||
-        fetch(req).then((res) => {
-          if (res.ok && url.pathname.startsWith(`${BASE}assets/`)) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
-          return res;
-        }),
-    ),
-  );
+  if (PRECACHE.includes(url.pathname) && !url.search) {
+    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(req)) || fetch(req)));
+  }
 });

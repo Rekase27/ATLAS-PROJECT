@@ -1,4 +1,5 @@
 import { normalizePath, splitPath } from './paths';
+import { sha256Bytes } from './hash';
 import { FileExistsError, FileNotFoundError, type FileEntry, type FileStat, type StorageAdapter } from './types';
 
 /**
@@ -63,21 +64,23 @@ export async function probeOpfs(): Promise<{ available: boolean; reason?: string
 
 let worker: Worker | null = null;
 let nextId = 1;
-const pending = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
+const pending = new Map<number, { resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
 function getWorker(): Worker {
   if (worker) return worker;
   worker = new Worker(new URL('./opfsWorker.ts', import.meta.url), { type: 'module' });
-  worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; error?: string }>) => {
+  worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; error?: string; name?: string }>) => {
     const p = pending.get(e.data.id);
     if (!p) return;
     pending.delete(e.data.id);
+    clearTimeout(p.timer);
     if (e.data.ok) p.resolve();
-    else p.reject(new Error(e.data.error ?? 'write failed'));
+    else { const error = new Error(e.data.error ?? 'write failed'); error.name = e.data.name ?? 'Error'; p.reject(error); }
   };
   worker.onerror = (e) => {
-    for (const p of pending.values()) p.reject(new Error(`storage worker failed: ${e.message}`));
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error(`storage worker failed: ${e.message}`)); }
     pending.clear();
+    worker?.terminate();
     worker = null;
   };
   return worker;
@@ -86,8 +89,13 @@ function getWorker(): Worker {
 function workerWrite(vault: string, path: string, data: string | Uint8Array): Promise<void> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
-    pending.set(id, { resolve, reject });
-    getWorker().postMessage(typeof data === 'string' ? { id, vault, path, text: data } : { id, vault, path, bytes: data });
+    const timer=setTimeout(()=>{
+      worker?.terminate();worker=null;
+      for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('Storage worker timed out; retry after checking recovery copies.'));}
+      pending.clear();
+    },60_000);
+    pending.set(id, { resolve, reject, timer });
+    try { getWorker().postMessage(typeof data === 'string' ? { id, vault, path, text: data } : { id, vault, path, bytes: data }); } catch (e) { clearTimeout(timer); pending.delete(id); reject(e); }
   });
 }
 
@@ -150,9 +158,54 @@ export class OpfsStorage implements StorageAdapter {
   }
 
   private async writeData(path: string, content: string | Uint8Array): Promise<void> {
+    const p=normalizePath(path);
+    if(navigator.locks) return navigator.locks.request('atlas:opfs:'+this.vaultName+':'+p,()=>this.writeDataLocked(p,content));
+    return this.writeDataLocked(p,content);
+  }
+
+  private async writeDataLocked(path: string, content: string | Uint8Array): Promise<void> {
     if (writeMode === 'worker') {
-      await this.fileHandle(path, true); // same path checks and parent folders as the stream mode
-      return workerWrite(this.vaultName, normalizePath(path), content);
+      const p = normalizePath(path);
+      if (!(await this.exists(p))) {
+        await this.fileHandle(p, true);
+        return workerWrite(this.vaultName, p, content);
+      }
+      const previous = await this.readBytes(p);
+      const recovery = `.atlas/write-recovery/${crypto.randomUUID()}`;
+      const backup = recovery + '/previous.bin';
+      const ready = recovery + '/ready.json';
+      const equal = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((n, i) => n === b[i]);
+      const clean = async () => {
+        await this.removeFile(ready).catch(() => undefined);
+        await this.removeFile(backup).catch(() => undefined);
+        await this.removeEmptyDir(recovery).catch(() => undefined);
+      };
+      try {
+        await workerWrite(this.vaultName, backup, previous);
+        if (!equal(await this.readBytes(backup), previous)) throw new Error('Recovery copy failed verification');
+        const manifest = JSON.stringify({ path: p, hash: await sha256Bytes(previous) });
+        await workerWrite(this.vaultName, ready, manifest);
+        if (await this.readText(ready) !== manifest) throw new Error('Recovery marker failed verification');
+      } catch (e) {
+        await clean();
+        throw e;
+      }
+      try {
+        await workerWrite(this.vaultName, p, content);
+        const expected = typeof content === 'string' ? new TextEncoder().encode(content) : content;
+        if (!equal(await this.readBytes(p), expected)) throw new Error('Write failed verification');
+      } catch (e) {
+        try {
+          await workerWrite(this.vaultName, p, previous);
+          if (!equal(await this.readBytes(p), previous)) throw new Error('Restore failed verification');
+        } catch {
+          throw new Error(`Previous content retained at ${recovery}`, { cause: e });
+        }
+        await clean();
+        throw e;
+      }
+      await clean();
+      return;
     }
     const handle = await this.fileHandle(path, true);
     const writable = await handle.createWritable({ keepExistingData: false });

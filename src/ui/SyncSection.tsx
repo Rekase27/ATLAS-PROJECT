@@ -97,6 +97,10 @@ export function SyncSection(p: {
                 : ''}
             </dd>
           </dl>
+          {s.kind==='syncing'&&s.progress&&<p role="status" className="muted small">{s.progress.phase==='scanning'?'Scanning local changes…':s.progress.phase==='comparing'?'Comparing versions…':'Sending queued changes…'} · {s.progress.pendingUploads} queued · {s.progress.received} received · {s.progress.conflicts} conflicts</p>}
+          {s.last&&<section className="sync-receipt"><h4>Last completed sync</h4><div className="ai-metrics"><div><span>Sent</span><strong>{s.last.uploaded.length}</strong></div><div><span>Received</span><strong>{s.last.downloaded.length}</strong></div><div><span>Conflict copies</span><strong>{s.last.conflicts.length}</strong></div></div>
+            {([['Sent',s.last.uploaded],['Received',s.last.downloaded],['Conflict copies',s.last.conflicts],['Trashed locally',s.last.trashedLocal],['Deleted remotely',s.last.deletedRemote],['Deferred — retry next sync',s.last.deferred??[]]] as [string,string[]][]).filter(([,paths])=>paths.length).map(([name,paths])=><details key={name} className="import-group"><summary>{name} ({paths.length})</summary><ul className="link-list small">{paths.map(path=><li key={path}>{path}</li>)}</ul></details>)}
+          </section>}
           {s.kind === 'error' && (
             <p className="error-text" role="alert" data-testid="sync-error">
               {s.message}

@@ -104,9 +104,13 @@ async function secretEqual(a,b) {
 export class Vault {
   constructor(env,fetcher=(...args)=>fetch(...args)) {this.env=env;this.fetcher=fetcher;this.base='https://api.github.com/repos/'+env.ATLAS_VAULT_REPO.split('/').map(encodeURIComponent).join('/');}
   async call(path,max=MAX_TREE_BYTES) {
-    const r=await this.fetcher(this.base+path,{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+this.env.ATLAS_GITHUB_TOKEN,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'atlas-mcp'},redirect:'manual',cache:'no-store'});
-    if(!r.ok) throw Error('Vault unavailable (GitHub status '+r.status+'). Check token scope and rate limit.');
-    return JSON.parse(await readBounded(r,max));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const r=await this.fetcher(this.base+path,{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+this.env.ATLAS_GITHUB_TOKEN,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'atlas-mcp'},redirect:'manual',cache:'no-store',signal:controller.signal});
+      if(!r.ok) throw Error('Vault unavailable (GitHub status '+r.status+'). Check token scope and rate limit.');
+      return JSON.parse(await readBounded(r,max));
+    } finally { clearTimeout(timer); }
   }
   async catalog(){
     const repo=await this.call('',64_000);
@@ -130,11 +134,15 @@ export class Vault {
     const content=btoa(String.fromCharCode(...bytes));
     const url=this.base+'/contents/'+path.split('/').map(encodeURIComponent).join('/');
     const body={message:'Update Atlas agent checkpoint',content,branch:this.env.ATLAS_VAULT_BRANCH??'main',...(entry?{sha:entry.sha}:{})};
-    const r=await this.fetcher(url,{method:'PUT',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+this.env.ATLAS_GITHUB_WRITE_TOKEN,'Content-Type':'application/json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'atlas-mcp'},body:JSON.stringify(body),redirect:'manual',cache:'no-store'});
-    if(!r.ok)throw Error('Checkpoint write rejected (GitHub status '+r.status+'). Recheck the current SHA and credentials.');
-    const result=JSON.parse(await readBounded(r,64000));
-    if(!SHA.test(result.content?.sha)||!SHA.test(result.commit?.sha))throw Error('Checkpoint response could not be verified; read the checkpoint before retrying.');
-    return {path,sha:result.content.sha,commit:result.commit.sha,created:!entry};
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const r=await this.fetcher(url,{method:'PUT',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+this.env.ATLAS_GITHUB_WRITE_TOKEN,'Content-Type':'application/json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'atlas-mcp'},body:JSON.stringify(body),redirect:'manual',cache:'no-store',signal:controller.signal});
+      if(!r.ok)throw Error('Checkpoint write rejected (GitHub status '+r.status+'). Recheck the current SHA and credentials.');
+      const result=JSON.parse(await readBounded(r,64000));
+      if(!SHA.test(result.content?.sha)||!SHA.test(result.commit?.sha))throw Error('Checkpoint response could not be verified; read the checkpoint before retrying.');
+      return {path,sha:result.content.sha,commit:result.commit.sha,created:!entry};
+    } finally { clearTimeout(timer); }
   }
   async read(entry) {
     if(entry.size>MAX_NOTE_BYTES) throw Error('Note exceeds the gateway size limit. Read the source directly.');
@@ -219,6 +227,14 @@ async function dashboard(request,env,fetcher){
       if(env.ATLAS_DATA){try{published=await env.ATLAS_DATA.get(INDEX_KEY,'json');valid=freshIndex(published,files).size;}catch{/* optional storage */}}
       const activity=await recentActivity(env).catch(()=>({enabled:env.ATLAS_ACTIVITY_ENABLED==='true',events:[],unavailable:true}));
       return json({connected:true,version:SERVER.version,commit,tools:tools.length,skill_count:files.filter(e=>e.kind==='skill').length,note_count:files.filter(e=>e.kind==='note').length,write_enabled:writeConfigured(env),index_enabled:!!env.ATLAS_DATA,index_count:valid,index_total:published?.docs?.length??0,index_omitted:published?.omitted??0,index_partial:published?.docs?.filter(e=>e.partial).length??0,index_updated:published?.updated??null,activity},200,cors);
+    }
+    if(path==='/dashboard/context'&&request.method==='POST'){
+      if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')??''))return json({error:'Expected JSON.'},415,cors);
+      const args=JSON.parse(await readBounded(request,4000));
+      const result=await runTool(vault,'atlas_get_context',args,'read');
+      // Explicit preview only: omit excerpt text and do not record query or paths.
+      const summarize=e=>({path:e.path,size:e.size,bytes:e.bytes??0,matches:e.matches??[],body_indexed:e.body_indexed===true,...(e.skipped?{skipped:e.skipped}:{})});
+      return json({commit:result.commit,search:result.search,notes:result.excerpts.map(summarize),skills:result.skill_candidates.map(summarize),excerpt_bytes:result.excerpt_bytes},200,cors);
     }
     if(path==='/dashboard/index'&&request.method==='POST'){
       if(!env.ATLAS_DATA)return json({error:'Private index storage is not configured.'},409,cors);

@@ -32,13 +32,19 @@ scope.onmessage = async (e) => {
     const bytes = raw ?? encoder.encode(text ?? '');
     // Write over the old bytes first and cut the tail afterwards, so the file is never left empty mid-write.
     let written = 0;
-    while (written < bytes.length) written += handle.write(bytes.subarray(written), { at: written });
+    while (written < bytes.length) {
+      const n = handle.write(bytes.subarray(written), { at: written });
+      if (n <= 0) throw new DOMException('Write made no progress', 'QuotaExceededError');
+      written += n;
+    }
     handle.truncate(bytes.length);
     handle.flush();
+    handle.close();
+    handle = null;
     scope.postMessage({ id, ok: true });
   } catch (err) {
-    scope.postMessage({ id, ok: false, error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
+    scope.postMessage({ id, ok: false, name: err instanceof Error ? err.name : "Error", error: err instanceof Error ? err.message : String(err) });
   } finally {
-    handle?.close();
+    try { handle?.close(); } catch { /* already closing */ }
   }
 };

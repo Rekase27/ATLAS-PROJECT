@@ -43,8 +43,8 @@ export async function clearSyncConfig(vault: Vault): Promise<void> {
 export async function loadSyncState(vault: Vault, config: SyncConfig): Promise<SyncState> {
   const s = await readJson<SyncState & { repo?: string }>(vault, STATE);
   // A state recorded for another repository or branch is meaningless here: start from scratch (no base).
-  if (!s || s.repo !== `${config.owner}/${config.repo}@${config.branch}` || typeof s.base !== 'object') return { base: {} };
-  return { base: s.base, ...(s.lastSync ? { lastSync: s.lastSync } : {}) };
+  if (!s || s.repo !== `${config.owner}/${config.repo}@${config.branch}` || !s.base || typeof s.base !== 'object' || Array.isArray(s.base)) return { base: {} };
+  return { base: s.base, ...(s.lastSync ? { lastSync: s.lastSync } : {}), ...(s.localCache && typeof s.localCache === "object" && !Array.isArray(s.localCache) ? { localCache: s.localCache } : {}), ...(s.remoteCache && typeof s.remoteCache.commitSha === "string" && s.remoteCache.differs && typeof s.remoteCache.differs === "object" ? { remoteCache: s.remoteCache } : {}) };
 }
 
 export async function saveSyncState(vault: Vault, config: SyncConfig, state: SyncState): Promise<void> {

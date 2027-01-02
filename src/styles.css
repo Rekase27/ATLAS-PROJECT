@@ -631,3 +631,15 @@ html { overscroll-behavior: none; }
 .ai-changelog { padding-left:var(--space-6); color:var(--muted); }
 .ai-changelog li { margin:var(--space-2) 0; }
 @media(max-width:440px){.ai-metrics{grid-template-columns:1fr 1fr;}.ai-metrics:not(.two)>div:last-child{grid-column:1/-1;}.ai-integration-head{flex-wrap:wrap;}}
+
+/* Local history and iPad workspace controls retain Atlas's existing palette. */
+.history-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); margin:var(--space-3) 0; }
+.history-compare section { min-width:0; border:1px solid var(--border); border-radius:var(--radius); padding:var(--space-3); }
+.history-compare pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:40vh; overflow:auto; font:inherit; }
+.tree-options { display:flex; gap:4px; flex-wrap:wrap; padding:4px 8px; }
+.tree-options .btn.small { min-height:32px; font-size:12px; }
+.dense-tree .tree-row { font-size:13px; min-height:36px; }
+.sidebar-resize { flex:0 0 9px; margin-left:-4px; margin-right:-5px; z-index:2; cursor:col-resize; touch-action:none; }
+.sidebar-resize:hover,.sidebar-resize:focus-visible { background:var(--accent-soft); outline:2px solid var(--accent); }
+.update-notice { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 14px; background:var(--accent-soft); }
+@media(max-width:700px) { .history-compare { grid-template-columns:1fr; } .dense-tree .tree-row { min-height:44px; } }

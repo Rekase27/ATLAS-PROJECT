@@ -37,6 +37,7 @@ export function SettingsPanel({
   onOpenTrash,
   vault,
   onOpenFinding,
+  onRecovery,
   onInstallHelp,
   onOpenAIIntegrations,
   sync,
@@ -48,6 +49,7 @@ export function SettingsPanel({
   onOpenTrash: () => void;
   vault: Vault;
   onOpenFinding: (f: CheckFinding) => void;
+  onRecovery: (path:string)=>void;
   onInstallHelp?: () => void;
   onOpenAIIntegrations?: () => void;
   sync?: Parameters<typeof SyncSection>[0];
@@ -190,7 +192,7 @@ export function SettingsPanel({
           Rebuild index
         </button>
         {rebuilt && <p data-testid="rebuild-result">{rebuilt}</p>}
-        <VaultCheckSection vault={vault} onOpen={onOpenFinding} />
+        <VaultCheckSection vault={vault} onOpen={onOpenFinding} onRecovery={onRecovery} />
       </section>
       <div className="dialog-actions">
         <button autoFocus type="button" className="btn primary" onClick={onClose}>

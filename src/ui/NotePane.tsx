@@ -26,6 +26,7 @@ interface Props {
   /** A backup zip picked from the empty state; ATLAS shows what it contains before anything is imported. */
   onImportFile: (file: File) => void;
   onTrash: () => void;
+  onHistory: () => void;
   onRename: () => void;
   onAskClaude: () => void;
   onPasteReply: () => void;
@@ -146,6 +147,7 @@ export function NotePane(p: Props) {
         <button type="button" className="icon-btn" onClick={p.onRename} aria-label="Rename or move note" title="Rename / move">
           <Icon name="pencil" />
         </button>
+        <button type="button" className="icon-btn" onClick={p.onHistory} aria-label="Note history" title="Note history"><Icon name="history" /></button>
         <button type="button" className="icon-btn" onClick={p.onTrash} aria-label="Move note to Trash" title="Move to Trash">
           <Icon name="trash" />
         </button>

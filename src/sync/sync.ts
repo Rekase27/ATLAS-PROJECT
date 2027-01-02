@@ -32,7 +32,10 @@ export interface SyncState {
 /** A file changed this close to when it was last read is read again: some file systems keep times only to the second. */
 const SETTLE_MS = 2000;
 
+export type SyncProgress={phase:"scanning"|"comparing"|"committing";pendingUploads:number;received:number;conflicts:number};
+
 export interface SyncResult {
+  deferred?: string[];
   uploaded: string[];
   downloaded: string[];
   deletedRemote: string[];
@@ -87,9 +90,10 @@ function stamp(d: Date): string {
 /** Changes per commit: keeps each request a sensible size on a first upload of a big vault. */
 const BATCH = 300;
 
-export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, now = new Date()): Promise<{ result: SyncResult; state: SyncState }> {
+export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, now = new Date(), onProgress?: (progress:SyncProgress)=>void): Promise<{ result: SyncResult; state: SyncState }> {
   const result: SyncResult = { uploaded: [], downloaded: [], deletedRemote: [], trashedLocal: [], conflicts: [], localChanged: [] };
   const base = { ...state.base };
+  onProgress?.({phase:"scanning",pendingUploads:0,received:0,conflicts:0});
 
   // 1. Local side. A file whose size and time match the last read keeps its blob id without being read; the content
   // is read only when it is needed (to upload it, or for the hash Vault.save checks), and then checked against that id.
@@ -182,8 +186,11 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
     return true;
   };
 
+  onProgress?.({phase:"comparing",pendingUploads:0,received:0,conflicts:0});
   const paths = new Set([...local.keys(), ...remoteFiles.keys(), ...Object.keys(base)]);
+  let compared=0;
   for (const path of [...paths].sort()) {
+    if(++compared%25===0)onProgress?.({phase:"comparing",pendingUploads:uploads.length,received:result.downloaded.length,conflicts:result.conflicts.length});
     const l = local.get(path)?.sha ?? null;
     const r = remoteFiles.get(path)?.sha ?? null;
     const b = base[path] ?? null;
@@ -195,9 +202,7 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
     if (l === b) {
       // Only the remote side changed.
       if (r === null) {
-        if (isCanvasPath(path)) await vault.trashCanvas(path);
-        else if (isImagePath(path)) await vault.trashImage(path);
-        else await vault.trash(path);
+        if (!(await vault.trashIfUnchanged(path, async () => (await readFile(path)).sha === l))) { (result.deferred??=[]).push(path); continue; }
         result.trashedLocal.push(path);
         result.localChanged.push(path);
         delete base[path];
@@ -260,6 +265,7 @@ export async function syncOnce(vault: Vault, remote: Remote, state: SyncState, n
     const batch = uploads.slice(i, i + BATCH);
     const n = uploads.length;
     const msg = n === 1 ? `ATLAS: ${batch[0]!.content === null && !batch[0]!.bytes ? 'delete' : 'update'} ${batch[0]!.path}` : `ATLAS: sync ${n} files${n > BATCH ? ` (part ${i / BATCH + 1})` : ''}`;
+    onProgress?.({phase:"committing",pendingUploads:uploads.length-i,received:result.downloaded.length,conflicts:result.conflicts.length});
     parent = await remote.commit(parent, batch, msg);
     for (const c of batch) {
       const sha = uploadSha.get(c.path) ?? null;

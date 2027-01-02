@@ -1,4 +1,5 @@
 const PATHS = {
+  history: 'M3 11a9 9 0 1 1 3 7M3 5v6h6M12 7v5l3 2',
   sidebar: 'M3 5h18v14H3zM9 5v14',
   inspector: 'M3 5h18v14H3zM15 5v14',
   plus: 'M12 5v14M5 12h14',
