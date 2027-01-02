@@ -1138,72 +1138,74 @@ export function App() {
               ))}
             </div>
             <div className="sidebar-panel">
-            <div className="pane-head">
-              <h2 className="pane-title">{SIDEBAR_TABS.find((t) => t.id === sidebarTab)?.label}</h2>
-              {sidebarTab === 'files' && (
-                <button type="button" className="icon-btn" onClick={() => newFolderIn('')} aria-label="New folder" title="New folder">
-                  <Icon name="folder-plus" />
-                </button>
-              )}
-              {compact && (
-                <button type="button" className="icon-btn" onClick={() => setOverlay(null)} aria-label="Close sidebar">
-                  <Icon name="close" />
-                </button>
-              )}
-            </div>
-            {sidebarTab === 'files' &&
-              (state.tree.length ? (
-                <div className="tree-wrap" data-drop-root>
-                  <FileTree nodes={state.tree} selected={selected} onSelect={openNote} onFolderActions={openFolderActions} onMove={moveByDrag} />
+              <div className="sidebar-scroll">
+                <div className="pane-head">
+                  <h2 className="pane-title">{SIDEBAR_TABS.find((t) => t.id === sidebarTab)?.label}</h2>
+                  {sidebarTab === 'files' && (
+                    <button type="button" className="icon-btn" onClick={() => newFolderIn('')} aria-label="New folder" title="New folder">
+                      <Icon name="folder-plus" />
+                    </button>
+                  )}
+                  {compact && (
+                    <button type="button" className="icon-btn" onClick={() => setOverlay(null)} aria-label="Close sidebar">
+                      <Icon name="close" />
+                    </button>
+                  )}
                 </div>
-              ) : (
-                <p className="muted pad">No notes yet.</p>
-              ))}
-            {sidebarTab === 'search' && (
-              <SearchPanel index={index} indexVersion={indexVersion} query={searchQuery} focusToken={searchFocus} onQuery={setSearchQuery} onOpen={openNote} />
-            )}
-            {sidebarTab === 'canvas' && (
-              <CanvasPanel
-                canvases={canvases}
-                active={mainView === 'canvas' ? (canvas?.path ?? null) : null}
-                onOpen={openCanvas}
-                onNew={() => {
-                  setDialogError(null);
-                  setDialog('new-canvas');
-                }}
-              />
-            )}
-            {sidebarTab === 'graph' && (
-              <div className="panel">
-                <button type="button" className="btn wide" onClick={() => void openGraph(false)}>
-                  Open graph
-                </button>
-                <button type="button" className="btn wide" disabled={!note} onClick={() => void openGraph(true)}>
-                  {note ? `Local graph of “${noteTitle(note.path)}”` : 'Local graph (open a note first)'}
-                </button>
-                <p className="muted small pad-x">The graph shows links, embeds, tags and relationships from your notes. It never changes them.</p>
+                {sidebarTab === 'files' &&
+                  (state.tree.length ? (
+                    <div className="tree-wrap" data-drop-root>
+                      <FileTree nodes={state.tree} selected={selected} onSelect={openNote} onFolderActions={openFolderActions} onMove={moveByDrag} />
+                    </div>
+                  ) : (
+                    <p className="muted pad">No notes yet.</p>
+                  ))}
+                {sidebarTab === 'search' && (
+                  <SearchPanel index={index} indexVersion={indexVersion} query={searchQuery} focusToken={searchFocus} onQuery={setSearchQuery} onOpen={openNote} />
+                )}
+                {sidebarTab === 'canvas' && (
+                  <CanvasPanel
+                    canvases={canvases}
+                    active={mainView === 'canvas' ? (canvas?.path ?? null) : null}
+                    onOpen={openCanvas}
+                    onNew={() => {
+                      setDialogError(null);
+                      setDialog('new-canvas');
+                    }}
+                  />
+                )}
+                {sidebarTab === 'graph' && (
+                  <div className="panel">
+                    <button type="button" className="btn wide" onClick={() => void openGraph(false)}>
+                      Open graph
+                    </button>
+                    <button type="button" className="btn wide" disabled={!note} onClick={() => void openGraph(true)}>
+                      {note ? `Local graph of “${noteTitle(note.path)}”` : 'Local graph (open a note first)'}
+                    </button>
+                    <p className="muted small pad-x">The graph shows links, embeds, tags and relationships from your notes. It never changes them.</p>
+                  </div>
+                )}
+                {sidebarTab === 'tags' && <TagsPanel index={index} indexVersion={indexVersion} selected={selectedTag} onSelect={setSelectedTag} onOpen={openNote} />}
               </div>
-            )}
-            {sidebarTab === 'tags' && <TagsPanel index={index} indexVersion={indexVersion} selected={selectedTag} onSelect={setSelectedTag} onOpen={openNote} />}
-            <SidebarFooter
-              key={backupTick}
-              trashCount={trashCount}
-              reminder={reminder}
-              storage={storageMon.level}
-              storagePct={storageMon.pct}
-              exportBusy={backupBusy !== null}
-              onExport={() => void exportVault()}
-              onDismissReminder={() => {
-                dismissReminder(Date.now());
-                setBackupTick((n) => n + 1);
-              }}
-              onOpenTrash={() => setDialog('trash-browser')}
-              showInstall={showInstallHint}
-              onInstall={() => setDialog('install')}
-              sync={sync.status}
-              onOpenSync={() => setDialog('settings')}
-              onOpenAIIntegrations={() => setDialog('ai-integrations')}
-            />
+              <SidebarFooter
+                key={backupTick}
+                trashCount={trashCount}
+                reminder={reminder}
+                storage={storageMon.level}
+                storagePct={storageMon.pct}
+                exportBusy={backupBusy !== null}
+                onExport={() => void exportVault()}
+                onDismissReminder={() => {
+                  dismissReminder(Date.now());
+                  setBackupTick((n) => n + 1);
+                }}
+                onOpenTrash={() => setDialog('trash-browser')}
+                showInstall={showInstallHint}
+                onInstall={() => setDialog('install')}
+                sync={sync.status}
+                onOpenSync={() => setDialog('settings')}
+                onOpenAIIntegrations={() => setDialog('ai-integrations')}
+              />
             </div>
           </nav>
         )}
