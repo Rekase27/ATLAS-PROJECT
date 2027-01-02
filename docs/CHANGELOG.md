@@ -1,5 +1,10 @@
 # Atlas update log
 
+## Sidebar footer fix — 2027-01-02
+
+- Sync status, AI Integrations, Trash and sidebar notices now occupy a separate bottom region, while the file tree and other sidebar views scroll independently. This prevents note rows from passing behind the footer on long iPad lists and compact layouts.
+- Added an automated 320-note full-width and compact layout regression test. App-shell cache refreshed; vault data and sync logic unchanged.
+
 ## AI Integrations / MCP 0.2.0 — 2026-12-31
 
 ### Added
